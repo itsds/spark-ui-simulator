@@ -43,7 +43,7 @@ one against its REST API (and the driver's and an executor's container logs, thr
 | E10 | SQL tab, query 0, the events `Exchange` | Blocks read by the 2,400 reduce tasks (remote + local), fetch wait time median | `12,338,400 → 45,379,200 blocks read (5,141 → 18,908 per reduce task); fetch wait time median 345 ms → 447 ms` |
 | E11 | SQL tab, query 0, the events `Scan parquet` | metadata time, last good → incident | `3 ms → 375 ms` |
 | E12 | Environment tab, Spark Properties, last good vs incident | What differs | `same submit options` |
-| E13 | Executor 1's `stderr`, the events files' names | Lines, distinct uuids, name pattern, part numbers | `last good: 152 lines, 1 uuid (part-NNNNN-<uuid>-c000.snappy.parquet), part numbers 00017–04231; incident: 21,649 lines, 21,649 uuids (part-NNNNN-<uuid>.c000.snappy.parquet), part numbers 00000–00199` |
+| E13 | Executor 1's `stderr`, the events files' names | Lines, distinct uuids, name pattern, part numbers | `last good: 152 lines, 1 uuid (part-NNNNN-<uuid>.c000.snappy.parquet), part numbers 00017–04231; incident: 21,649 lines, 21,649 uuids (part-NNNNN-<uuid>.c000.snappy.parquet), part numbers 00000–00199` |
 
 ## Click path and what each number means
 
@@ -98,10 +98,10 @@ problem with tens of thousands of map tasks or slow disks. Here they're a footno
 InMemoryFileIndex […/web.db/events/dt=2026-11-24]`, the same columns and filters.
 
 **Who wrote the files.** The executor logs name every file (E13). On Tuesday all 4,300 files share **one uuid**,
-`part-00034-de292a93-…-c000.snappy.parquet`. That's a batch `DataFrameWriter` job: `FileFormatWriter` puts the
+`part-00034-de292a93-….c000.snappy.parquet`. That's a batch `DataFrameWriter` job: `FileFormatWriter` puts the
 write job's uuid in every name, part numbers 00000–04299, one per write task. On Wednesday **every file has its
-own uuid**, `part-00059-f9356d65-….c000.snappy.parquet` (a dot before `c000`, not a dash), and the part numbers
-stop at **00199**. That's Structured Streaming's file sink (`ManifestFileCommitProtocol`, a random uuid per
+own uuid**, `part-00059-f9356d65-….c000.snappy.parquet`, and the part numbers stop at **00199**. (Both end in
+`.c000`: a writer that partitions by `dt` names its files like that; an unpartitioned table's are `-c000`.) That's Structured Streaming's file sink (`ManifestFileCommitProtocol`, a random uuid per
 file). Its micro-batches each write 200 files, partitions 0–199 of a 200-partition shuffle: the default
 `spark.sql.shuffle.partitions`. Real Spark 3.5.9 writes exactly that for a `dropDuplicatesWithinWatermark`
 stream into a Parquet sink (`reference/local/small_files.txt`, section 1). It also keeps the sink's

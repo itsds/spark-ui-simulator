@@ -68,6 +68,7 @@ from ..model.cluster import (
 )
 from ..model.files import max_split_bytes, plan_scan
 from ..model.hdfs import Hdfs
+from ..model.murmur3 import partition_id
 from ..model.shuffle import (
     ShuffleExchange,
     coalesce_partitions,
@@ -429,7 +430,7 @@ class AppRun:
                                                        substream(world, f"names/{path}"))
                     continue
                 self.hdfs.create_dataset(path, files, d.mean_file_bytes, d.file_size_sigma, d.bytes_per_row,
-                                         _upstream_file_namer(substream(world, f"names/{path}")),
+                                         _upstream_file_namer(substream(world, f"names/{path}"), path),
                                          row_group_bytes=d.row_group_bytes,
                                          rng=substream(world, stream) if stream else None)
         am = self.am_host
@@ -1124,13 +1125,16 @@ class AppRun:
                 f"query {q.description!r}: its write job failed. FileFormatWriter's 'Aborting job' path (the "
                 "committer's abortJob, the error log) has no real reference yet (ref10 fails in a map stage)")
         stage = self.stages[self.jobs[-1].final_stage]
-        files = [t.result.output_file for a in self.attempts_of(stage) for t in a.tasks
-                 if t.ok and t.result.output_file]
+        done = [t for a in self.attempts_of(stage) for t in a.tasks if t.ok]
+        files = [t.result.output_file for t in done if t.result.output_file]
+        dirs = {f[0] for t in done for f in t.result.output_files}
+        files += [(f[2], f[3]) for t in done for f in t.result.output_files]
         commit = int(cal.JOB_COMMIT_FIXED_MS + len(files) * cal.JOB_COMMIT_MS_PER_FILE * self.rng.uniform(0.85, 1.2))
         yield commit
         cmd = aqe.root.current
+        parts = len(dirs) if dirs else (1 if files else 0)
         self._record("driver_accum", (qi, sqlm.write_driver_updates(
-            cmd, len(files), sum(f[0] for f in files), sum(f[1] for f in files), 1 if files else 0, commit)))
+            cmd, len(files), sum(f[0] for f in files), sum(f[1] for f in files), parts, commit)))
         qrec.end = self.sim.now + self.rng.randint(3, 40)
         yield qrec.end - self.sim.now
         self._record("sql_end", qrec)
@@ -1541,6 +1545,8 @@ class AppRun:
             rec.exchange = sink.exchange
         rec.ctx = StageContext(spec, self.exchanges, batch_fetch=coalesced, out_exchange=out_ex,
                                output_partitions=out_ex.num_partitions if out_ex else 0)
+        if isinstance(spec.sink, WriteSink) and spec.sink.partition_dirs:
+            rec.ctx.write_files = self._write_files(spec.sink)
         fan = next((op for op in spec.ops if op.kind == "smj" and op.fanout != 1.0), None)
         if fan is not None:  # the streamed side is the join's first shuffle source
             streamed = self.map_stage_of[shuffle_srcs[0].exchange].spec.sink
@@ -1737,7 +1743,56 @@ class AppRun:
             size, rows = rec.result.output_file
             self.hdfs.write(f"{sink.path}/{self._part_name(st, part)}", size, rows, writer=ex.host.name,
                             row_group_bytes=sink.row_group_bytes, clustered=self._clustering(st, part))
+        for d, counter, size, rows in rec.result.output_files:
+            self.hdfs.write(f"{sink.path}/{d}/{self._part_name(st, part, counter)}", size, rows, writer=ex.host.name,
+                            row_group_bytes=sink.row_group_bytes, clustered=self._clustering(st, part))
         self._record("task_end", rec)
+
+    def _write_files(self, sink: WriteSink):
+        """A dynamic partition write task's files: the partition directories its rows fall in, with their rows,
+        split at `spark.sql.files.maxRecordsPerFile`. A task that reads a shuffle hash-partitioned on (a superset
+        of) the partition columns, whose every value is placed (`KeySpace.hot`), holds the directories whose values
+        hash into its reducers; any other task holds a sample of the day's rows (every directory, by its share)."""
+        dir_of = {key: d for d, key, _ in sink.partition_dirs}
+        day = sorted((d, share) for d, _, share in sink.partition_dirs)
+        day_dirs, day_w = [d for d, _ in day], np.array([w for _, w in day])
+        max_records = int(self.conf.get("spark.sql.files.maxRecordsPerFile", "0"))
+        placed: dict[str, list[tuple[int, str, float]]] = {}
+
+        def composition(plan: TaskPlan) -> tuple[list[str], np.ndarray]:
+            if plan.reads:
+                name, a, b = plan.reads[0]
+                key = self.map_stage_of[name].spec.sink.key
+                cols = key.name.split(",")
+                if key.hot and abs(key.hot_share - 1.0) < 1e-6 and set(sink.partition_key) <= set(cols):
+                    if name not in placed:
+                        n = self.exchanges[name].num_partitions
+                        idx = [cols.index(c) for c in sink.partition_key]
+                        placed[name] = [(partition_id(hk.value, key.dtypes, n), dir_of[tuple(hk.value[i] for i in idx)],
+                                         hk.share) for hk in key.hot]
+                    w: dict[str, float] = {}
+                    for part, d, share in placed[name]:
+                        if a <= part < b:
+                            w[d] = w.get(d, 0.0) + share
+                    if w:
+                        dirs = sorted(w)  # the write's sort orders the rows by the partition columns
+                        return dirs, np.array([w[d] for d in dirs])
+            return day_dirs, day_w
+
+        def files(plan: TaskPlan, rows: int, nprng) -> list[tuple[str, int, int]]:
+            dirs, w = composition(plan)
+            out = []
+            for d, r in zip(dirs, nprng.multinomial(rows, w / w.sum()), strict=True):
+                r = int(r)
+                counter = 0
+                while r > 0:
+                    take = min(r, max_records) if max_records > 0 else r
+                    out.append((d, counter, take))
+                    r -= take
+                    counter += 1
+            return out
+
+        return files
 
     def _clustering(self, st: StageRecord, index: int) -> tuple[str, float] | None:
         """A write task that read reducers [a, b) of a hash shuffle holds all rows of those keys."""
@@ -1748,12 +1803,14 @@ class AppRun:
         key = self.map_stage_of[name].spec.sink.key
         return key.name, self.exchanges[name].key_fraction(a, b)
 
-    def _part_name(self, st: StageRecord, index: int) -> str:
+    def _part_name(self, st: StageRecord, index: int, counter: int = 0) -> str:
         st = st.root  # every attempt of the write writes under the same job UUID
         if not hasattr(st, "_job_uuid"):
             st._job_uuid = uuid.UUID(int=substream(self.spec.seed, f"jobuuid/{st.stage_id}").getrandbits(128),
                                      version=4)
-        return f"part-{index:05d}-{st._job_uuid}-c000.snappy.parquet"
+        node = st.spec.sink.node  # the DataWritingCommand
+        partitioned = node is not None and bool(node.cmd.partition_columns)
+        return f"part-{index:05d}-{st._job_uuid}{file_counter(counter, partitioned)}.snappy.parquet"
 
 
 def run_attempts(spec: AppSpec) -> list[AppRun]:
@@ -1840,9 +1897,19 @@ def _nm(ms: int) -> str:
     return nm_date(ms)
 
 
-def _upstream_file_namer(rng: random.Random):
+def file_counter(n: int, partitioned: bool) -> str:
+    """The file counter in a written file's name: `.c000` from a dynamic partition writer (its bucket-style
+    extension, BaseDynamicPartitionDataWriter), `-c000` from a write without partition columns
+    (SingleDirectoryDataWriter). Real logs: `orders/dt=…/part-…-<uuid>.c000`, `customers/part-…-<uuid>-c000`."""
+    return f"{'.' if partitioned else '-'}c{n:03d}"
+
+
+def _upstream_file_namer(rng: random.Random, directory: str):
+    """An upstream batch job's names: its job's uuid in every file; a `col=value` directory was written by a
+    dynamic partition writer."""
     job = uuid.UUID(int=rng.getrandbits(128), version=4)
-    return lambda i: f"part-{i:05d}-{job}-c000.snappy.parquet"  # FileFormatWriter's names (3.5.9: `-c000`)
+    ext = file_counter(0, "=" in directory.rsplit("/", 1)[-1])
+    return lambda i: f"part-{i:05d}-{job}{ext}.snappy.parquet"
 
 
 def quantile(xs: list[float], q: float) -> float:

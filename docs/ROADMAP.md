@@ -207,8 +207,8 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
 | ✅ | 06 Partition pruning failure | done (ADR-046, ADR-047, ADR-048) |
 | ✅ | 07 Exploding join | done (ADR-049, ADR-050) |
 | ✅ | 04 Small files | done (ADR-051, ADR-052, ADR-053) |
-| **next** | **15 Skewed / small-file output** | `repartition(col)` in the DataFrame DSL, skewed write tasks, output file counts |
-| 7 | 13 Missing cache / recomputation | a workload reusing a DataFrame; cache / persist, RDD blocks, the Storage tab (ref04 has it for real) |
+| ✅ | 15 Skewed / small-file output | done (ADR-054, ADR-055) |
+| **next** | **13 Missing cache / recomputation** | a workload reusing a DataFrame; cache / persist, RDD blocks, the Storage tab (ref04 has it for real) |
 | 8 | 10 Python UDF bottleneck | `BatchEvalPython` / `ArrowEvalPython` plan nodes, Python worker cost and logs (ref06 has them for real) |
 | 9 | 11 Driver bottleneck | driver-side time between jobs, `collect` / `toPandas` result sizes (ref07 has it for real) |
 | 10 | 08 GC pressure | a GC model that reacts to heap occupancy (object-heavy rows, cached deserialized data) |
@@ -298,15 +298,35 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
       5.6 min) and non-fixes (`maxPartitionBytes=1g`: 7.2 min, `openCostInBytes=1m`: 7.0 min). The incident's log
       is 142 MB (23,158 tasks); the History Server replays it with its default 1 GiB heap
   - [x] Checked on real Spark 3.5.9 (local run, `reference/local/small_files.py` + `.txt`, ADR-051): 200 files per
-        micro-batch named with a uuid each (`.c000`), batch writers' `-c000`, `_spark_metadata` at the root
-        (`MetadataLogFileIndex`) vs the `dt=` directory (`InMemoryFileIndex`), per-column Parquet bytes of small
-        files, footers, bin packing by size + open cost, `metadata time` ≠ the listing, `.coalesce(8)` after the
-        dedup (8 files, 200 state partitions)
+        micro-batch named with a uuid each, `.c000` / `-c000` for partitioned / unpartitioned writes,
+        `_spark_metadata` at the root (`MetadataLogFileIndex`) vs the `dt=` directory (`InMemoryFileIndex`),
+        per-column Parquet bytes of small files, footers, bin packing by size + open cost, `metadata time` ≠ the
+        listing, `.coalesce(8)` after the dedup (8 files, 200 state partitions)
   - [x] Simulator (ADR-051): fault `small_files`, `Hdfs.create_streaming_dataset` (hourly traffic, footers,
-        sink names), footer reads per file, `metadata time` from the index's lookup, `-c000` names, HDFS's
-        directory limit, `slots` on the file model
+        sink names), footer reads per file, `metadata time` from the index's lookup, `-c000` for unpartitioned
+        tables, HDFS's directory limit, `slots` on the file model
   - [ ] Re-calibrate the per-file read cost (ADR-053: ref07 shows ~40 ms per tiny file, the model ~6.5 ms) and
         re-baseline every scenario: a session of its own
+- [x] 15 Skewed / small-file output (`15-skewed-output`, ADR-055): release 2.6 writes `events_enriched` with
+      `repartition("dt", "country")` + `partitionBy("dt", "country")` (workload param `write_layout`); 25 shop
+      countries, the home market 23.2 %: 25 write tasks after AQE's coalescing, Germany's sorting 935 M rows and
+      spilling 102 GiB for 80 min; 5.4 min → 1.5 h; 25 files instead of 2,400; the next query's partial
+      aggregation loses the files' customer clustering (61 M → 3.78 B rows); 14 evidence values
+      (`tests/test_scenario15_hs.py`); the salted repartition verified (10.6 min, 796 files), and non-fixes (more
+      memory 87 min, 4,800 partitions 86 min, maxRecordsPerFile 91 min, no repartition: 60,000 files and a 5.5-min
+      job commit, 12.5 min)
+  - [x] Checked on real Spark 3.5.9 (local run, `reference/local/skewed_output.py` + `.txt`, ADR-054): files per
+        task and directory, `REPARTITION_BY_COL` (coalesced) / `REPARTITION_BY_NUM` (not), the write's Sort on the
+        partition columns, `.c000`…`.c009` from maxRecordsPerFile, `REBALANCE` (SQL only from PySpark; AQE splits:
+        `coalesced and skewed`), the salt expression, ~13–15 ms and ~5 KB per extra file, a listing job for 200
+        partition directories (> 32)
+  - [x] Simulator (ADR-054): `DataFrame.repartition`, shuffle origins, AQE coalescing only for supported origins,
+        dynamic partition writes (`WriteSink.partition_dirs`: a file per directory a task holds, from the shuffle's
+        placed keys or a sample of the day, maxRecordsPerFile), per-file write cost and bytes, files and dynamic
+        partitions in the write metrics and the job commit, a Parquet writer's log lines per file, multi-column
+        partition values in reader lines, `__partition_columns` as Spark prints it
+  - [x] Fixed on the way: written files' `.c000` (partitioned) / `-c000` (unpartitioned) counter (ADR-051's
+        claim corrected)
 - [ ] the rest, in the order above
 
 ## Backlog (later)

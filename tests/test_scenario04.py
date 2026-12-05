@@ -28,7 +28,7 @@ DT, DT_GOOD = "2026-11-24", "2026-11-23"
 MiB = 1024 * 1024
 STREAM_NAME = re.compile(r"part-(\d{5})-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})"
                          r"\.c000\.snappy\.parquet")
-BATCH_NAME = re.compile(r"part-(\d{5})-([0-9a-f-]{36})-c000\.snappy\.parquet")
+BATCH_NAME = re.compile(r"part-(\d{5})-([0-9a-f-]{36})\.c000\.snappy\.parquet")
 
 
 @pytest.fixture(scope="module")

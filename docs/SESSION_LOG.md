@@ -646,7 +646,7 @@ what was done, what's next, gotchas.
   - Checked on real Spark 3.5.9 first (ADR-051), with a local PySpark run over synthetic rows with the events'
     production schema: `reference/local/small_files.py` and its output `small_files.txt`. A
     `dropDuplicatesWithinWatermark` stream into a Parquet sink writes 200 files per micro-batch named
-    `part-<partition>-<uuid>.c000` (a uuid per file); a batch writer names `part-<task>-<job uuid>-c000`. The sink's
+    `part-<partition>-<uuid>.c000` (a uuid per file); a batch writer puts its job's uuid in every name. The sink's
     `_spark_metadata` is at the table root (`MetadataLogFileIndex`); the `dt=` directory with basePath is listed
     (`InMemoryFileIndex`). Small files encode some columns in up to 3.7x the bytes (a dictionary per file), with
     6,168 B footers. A DataFrame scan packs small files by size + open cost (44–45 files per task), and the scan's
@@ -655,7 +655,7 @@ what was done, what's next, gotchas.
   - Simulator (ADR-051): fault `small_files` (`StreamingLayout`, `Hdfs.create_streaming_dataset`: micro-batches
     following the workload's `HOURLY_TRAFFIC`, a footer per file, sink names), `Table.with_column_bytes`,
     `InputDataset.table` / `hourly_traffic` / `stream`, footer reads per file (`cost.model.footer_read`), `metadata
-    time` = the index's lookup (`FILE_INDEX_LIST_FILES_MS*`), batch files named `-c000`, `MAX_DIRECTORY_ITEMS`,
+    time` = the index's lookup (`FILE_INDEX_LIST_FILES_MS*`), `-c000` for unpartitioned tables, `MAX_DIRECTORY_ITEMS`,
     `slots` on the file model. Other scenarios: only the scans' `metadata time` and the batch files' names change in
     their logs (Scenario 00 and 06 regenerated and compared); no evidence, hint or test quotes either.
   - Scenario 04 (ADR-052): INGEST-812 replaces the hourly batch writing `web.db/events` with a 20 s streaming
@@ -691,3 +691,47 @@ what was done, what's next, gotchas.
   - The harness required branch `claude/friendly-bohr-ejh94q`.
 - **Still open:** the per-file cost (ADR-053); the sink's `_spark_metadata` and readers of a table root through it;
   one task per file (the RDD API, Hive SerDe tables) is not modelled.
+
+## 2026-12-05 (later) — Phase 10: Scenario 15 (skewed / small-file output), repartition and partitioned writes
+
+- **Done:**
+  - PR #17 (Scenario 04) merged; this session went on with Scenario 15, next in the roadmap's order.
+  - Fixed first: written files' counter. A partitioned write names `part-…-<uuid>.c000`, an unpartitioned one
+    `-c000` (the real YARN logs and the new local check agree); Scenario 04 had renamed everything `-c000`. The app's
+    writes and the events table are `.c000` again, the customers and page catalog `-c000`; Scenario 04's E13, its
+    solution and hint 7 and ADR-051 are corrected (commit "Fix written file names").
+  - Checked on real Spark 3.5.9 first (ADR-054): `reference/local/skewed_output.py` and its output: the same rows
+    written seven ways (`partitionBy` with and without `repartition`, `maxRecordsPerFile`, `repartition(n, ...)`,
+    `REBALANCE`, a salt), plans, tasks, files, write metrics, per-file cost, and the read back (a listing job above
+    32 partition directories). `--report-only` re-reads a run's event log without the ~6-minute writes.
+  - Simulator (ADR-054): `DataFrame.repartition`, shuffle origins and AQE's supported ones, dynamic partition writes
+    (`WriteSink.partition_dirs`, files per directory from the shuffle's placed keys or a sample, maxRecordsPerFile),
+    per-file write cost and bytes, files / dynamic parts / job commit, Parquet writer lines per file, multi-column
+    partition values, `__partition_columns` without spaces. The workload: 25 shop countries (`COUNTRIES`),
+    `ENRICHED_BY_COUNTRY`, params `write_layout` and `salts`. Scenarios 00 and 03 regenerate byte-identical.
+  - Scenario 15 (ADR-055): release 2.6's `repartition("dt", "country")` + `partitionBy("dt", "country")`. Last good
+    2026-12-01 (app 53240, 5.4 min), incident 2026-12-02 (app 53419, 1.5 h): 25 write tasks, Germany's 935 M rows
+    in 80 minutes with 102 GiB spilled, 25 files, query 2's partial aggregation 61 M → 3.78 B rows. Ticket (Airflow
+    SLA + BI; the channel: Cyber Monday, memory, partitions, maxRecordsPerFile, drop the repartition), 8 hints,
+    solution with 14 evidence values (`scripts/evidence.py` S15, `tests/test_scenario15_hs.py`), the fixes and the
+    review / CI checks, interview answer. `tests/test_scenario15.py` (16 tests): the cause, the param's checks, the
+    local reference, the plan, `REPARTITION_BY_NUM` not coalesced, reader partition values, one task per country,
+    the files, the runtime, the lost clustering, the salted fix (10.6 min, 796 files) and four non-fixes.
+  - Docs: ROADMAP, SCENARIOS, README, ARCHITECTURE, CLAUDE.md (layout line), ADR-054–055.
+  - `uv run pytest`: 378 passed (~16 min, integration included); ruff clean; `sparksim up 15-skewed-output` +
+    `scripts/stack_check.py --scenario 15-skewed-output` pass; the stage 9 and SQL screenshots reviewed.
+- **Next:** 13 (missing cache / recomputation: a workload reusing a DataFrame, cache / persist, the Storage tab;
+  ref04 has it for real). The per-file cost re-calibration (ADR-053) stays on the roadmap.
+- **Gotchas:**
+  - PySpark's `DataFrame.hint("rebalance", "dt", "country")` fails ("REBALANCE Hint parameter should include
+    columns") and `hint("rebalance", F.col(...))` is refused by PySpark: use SQL's `/*+ REBALANCE(dt, country) */`.
+  - When every non-empty reducer is bigger than AQE's target, the specs are single reducers: the `AQEShuffleRead`
+    prints no `coalesced` argument and has no "number of coalesced partitions" metric, though it dropped 2,375
+    empty partitions (Spark's `isCoalescedSpec` needs a range of more than one reducer).
+  - A day partitioned into > 32 directories makes every reader list them in a Spark job; the scenario keeps 25 so
+    the simulator needn't emit that job (ADR-054).
+  - Writing by country loses the clustering by `customer_id` that the join's shuffle gave the files: query 2's
+    partial aggregation stops reducing. It follows from `HdfsFile.clustered_on`; it wasn't planned, and it's real.
+  - The harness required branch `claude/friendly-bohr-ejh94q`.
+- **Still open:** AQE's skew splits (the `REBALANCE` fix; Scenario 01's skew join), the parallel listing job,
+  per-file encoding inflation of tiny output files, `sortWithinPartitions`.

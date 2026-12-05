@@ -204,6 +204,16 @@ SHUFFLE_BLOCKS_PER_REQUEST = 40  # blocks batched per fetch request (≈ maxSize
 # Parquet write to HDFS: 3-replica pipeline.
 HDFS_WRITE_MBPS = 70.0
 TASK_COMMIT_MS = 22.0  # [ref] "task commit time" ≈ 20 ms (FileOutputCommitter v1 rename)
+# A write task that writes several files (one per dynamic partition value it holds, maxRecordsPerFile splits):
+# each file after the first costs a new Parquet writer and its close. [ref] 13-15 ms per extra file locally
+# (reference/local/skewed_output.txt: the same rows as 9,590 files instead of 48, and as 1,454 instead of 200):
+# column writers, dictionary and page buffers, the footer. [norm] plus HDFS's create, addBlock and complete RPCs
+# and a new DataNode pipeline per file.
+PARQUET_WRITER_OPEN_NS = 14.5e6
+HDFS_CREATE_MS = 10.0
+# [ref] Bytes each extra file adds to the output: its footer, and dictionary and page headers per column chunk
+# (the same 2 M rows: 98.9 MB as 9,590 files, 50.4 MB as 48: ~5.1 KB per extra file).
+PARQUET_FILE_OVERHEAD_BYTES = 5_100
 # [norm] Driver-side v1 job commit: one rename per task attempt directory, done serially by the driver.
 JOB_COMMIT_MS_PER_FILE = 5.5
 JOB_COMMIT_FIXED_MS = 350.0  # _SUCCESS marker + metastore partition update

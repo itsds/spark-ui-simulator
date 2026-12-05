@@ -1639,10 +1639,159 @@ S04 = {
     "E13": _file_names_log,
 }
 
+# ---------------------------------------------------------------------------- scenario 15 (skewed output)
+
+
+def _s15_write_stage(x: Ctx) -> dict:
+    """The stage that writes events_enriched: the first stage with output records."""
+    return next(s for s in sorted(x.stages, key=lambda s: s["stageId"])
+                if s["status"] == "COMPLETE" and s["outputRecords"])
+
+
+def _s15_jobs(c: Ctx) -> str:
+    """The write's job and the events scan's job (stage 2), last good → incident."""
+    g = c.runs["last_good"]
+    out = []
+    for label, sid_of in (("write", lambda x: _s15_write_stage(x)["stageId"]), ("events scan", lambda x: 2)):
+        jg, jb = _job_of_stage(g, sid_of(g)), _job_of_stage(c, sid_of(c))
+        out.append(f"{label}: job {jg['jobId']} {fmt_duration(_job_ms(g, jg['jobId']))} → job {jb['jobId']} "
+                   f"{fmt_duration(_job_ms(c, jb['jobId']))}")
+    return "; ".join(out)
+
+
+def _s15_stage_row(c: Ctx) -> str:
+    def row(x: Ctx) -> str:
+        s = _s15_write_stage(x)
+        rd = f", {fmt_bytes(s['shuffleReadBytes'])} shuffle read" if s["shuffleReadBytes"] and x is c else ""
+        spill = f", {fmt_bytes(s['diskBytesSpilled'])} spilled (disk)" if s["diskBytesSpilled"] else ", no spill"
+        return f"stage {s['stageId']}: {s['numTasks']:,} tasks{rd}, {fmt_bytes(s['outputBytes'])} written{spill}"
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s15_summary(c: Ctx) -> str:
+    """The write stage's Summary Metrics, incident: duration and output records, min / median / max."""
+    sid = _s15_write_stage(c)["stageId"]
+    q = c.get(f"stages/{sid}/0/taskSummary", quantiles="0,0.5,1.0")
+    d = " / ".join(fmt_duration(v) for v in q["duration"])
+    r = " / ".join(f"{int(v):,}" for v in q["outputMetrics"]["recordsWritten"])
+    return f"duration {d}; output records {r}"
+
+
+def _s15_longest(c: Ctx) -> dict:
+    sid = _s15_write_stage(c)["stageId"]
+    return c.get(f"stages/{sid}/0/taskList", length="1", sortBy="-runtime")[0]
+
+
+def _s15_longest_task(c: Ctx) -> str:
+    t = _s15_longest(c)
+    m = t["taskMetrics"]
+    rd = m["shuffleReadMetrics"]["remoteBytesRead"] + m["shuffleReadMetrics"]["localBytesRead"]
+    return (f"task {t['index']} (TID {t['taskId']}) on executor {t['executorId']}: {fmt_duration(t['duration'])}, "
+            f"{m['outputMetrics']['recordsWritten']:,} records / {fmt_bytes(m['outputMetrics']['bytesWritten'])} "
+            f"written, {fmt_bytes(rd)} shuffle read, {fmt_bytes(m['diskBytesSpilled'])} spilled (disk)")
+
+
+def _s15_exchange(c: Ctx) -> str:
+    """Query 0's Details: the Exchange under the write's AQEShuffleRead, and the read's partitions."""
+    desc = c.get("sql/0", details="true", planDescription="true")["planDescription"]
+    ex = re.search(r"Arguments: (hashpartitioning\([^)]*\), REPARTITION_BY_\w+)", desc).group(1)
+    (read,) = _nodes(c, 0, "AQEShuffleRead")
+    return f"{re.sub(r'#[0-9]+L?', '', ex)}; AQEShuffleRead: {_metric(read, 'number of partitions')} partitions"
+
+
+def _s15_read_sizes(c: Ctx) -> str:
+    (read,) = _nodes(c, 0, "AQEShuffleRead")
+    v = next(m["value"] for m in read["metrics"] if m["name"] == "partition data size").split("\n")[1]
+    total, rest = v.split(" (", 1)
+    mn, med, mx = rest.split(", ")[:3]
+    return f"total {total}, min {mn}, median {med}, max {mx.split(' (')[0]}"
+
+
+def _s15_write_metrics(c: Ctx) -> str:
+    def row(x: Ctx) -> str:
+        (w,) = _nodes(x, 0, "Execute InsertIntoHadoopFsRelationCommand")
+        return (f"{_metric(w, 'number of written files')} files, {_metric(w, 'number of dynamic part')} dynamic "
+                f"part{'s' if _metric(w, 'number of dynamic part') != '1' else ''}, {_metric(w, 'written output')}")
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s15_sort_spill(c: Ctx) -> str:
+    """Query 0: the Sort under WriteFiles (the write's sort) - spill size total, median, max."""
+    q = _sql(c, 0)
+    write_sort = min(_nodes(c, 0, "Sort"), key=lambda n: n["nodeId"])  # the root side
+    assert any(e["toId"] for e in q["edges"])
+    v = next(m["value"] for m in write_sort["metrics"] if m["name"] == "spill size").split("\n")[1]
+    total, rest = v.split(" (", 1)
+    parts = rest.split(", ")
+    return f"spill size {total} (median {parts[1]}, max {parts[2].split(' (')[0]})"
+
+
+def _s15_spill_log(c: Ctx) -> str:
+    """The longest task's executor stderr: its run and the write sorter's spill lines."""
+    t = _s15_longest(c)
+    e = next(x for x in c.get("allexecutors") if x["id"] == t["executorId"])
+    err = html.unescape(_stderr(e))
+    name = f"task {t['index']}.0 in stage {_s15_write_stage(c)['stageId']}.0 (TID {t['taskId']})"
+    start = re.search(rf"\d\d/\d\d/\d\d (\d\d:\d\d:\d\d) INFO Executor: Running {re.escape(name)}", err).group(1)
+    end = re.search(rf"\d\d/\d\d/\d\d (\d\d:\d\d:\d\d) INFO Executor: Finished {re.escape(name)}", err).group(1)
+    lines = re.findall(r"\d\d/\d\d/\d\d (\d\d:\d\d:\d\d) INFO UnsafeExternalSorter: Thread \d+ spilling sort data of "
+                       r"([\d.]+ [KMG]iB) to disk", err)
+    sizes = sorted({v for ts, v in lines if start <= ts <= end}, key=_parse_size)
+    n = sum(1 for ts, _ in lines if start <= ts <= end)
+    each = f"{sizes[0]}–{sizes[-1]}" if len(sizes) > 1 else sizes[0]
+    return (f"executor {t['executorId']}: {name} {start} → {end}; {n} \"spilling sort data of … to disk\" lines, "
+            f"{each} each")
+
+
+def _s15_biggest_file(c: Ctx) -> str:
+    """The executors' stderr (the next query's scan): the file of the country directory read the most."""
+    counts: collections.Counter = collections.Counter()
+    for e in sorted((x for x in c.get("allexecutors") if x["id"] != "driver"), key=lambda x: int(x["id"]))[:8]:
+        err = html.unescape(_stderr(e))
+        counts.update(re.findall(r"INFO FileScanRDD: Reading File path: \S+/events_enriched/dt=[\d-]+/"
+                                 r"(country=\w+/part-\d{5})-[0-9a-f-]{36}\.c000\.snappy\.parquet", err))
+    (top, n), = counts.most_common(1)
+    return f"{top}-<uuid>.c000.snappy.parquet ({n} splits read on executors 1–8)"
+
+
+def _s15_events_input(c: Ctx) -> str:
+    return " → ".join(f"{x.stage(2)['inputRecords']:,} records" for x in (c.runs["last_good"], c))
+
+
+def _s15_activity(c: Ctx) -> str:
+    """customer_daily_activity (query 2): the partial HashAggregate's output rows (the scan stage), and the query's
+    duration, last good → incident."""
+    def row(x: Ctx) -> str:
+        partial = max(_nodes(x, 2, "HashAggregate"), key=lambda n: n["nodeId"])  # the leaf side: the partial one
+        dur = next(q for q in x.get("sql", details="false") if q["id"] == 2)["duration"]
+        return f"{_rows(partial):,} rows, {fmt_duration(dur)}"
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+S15 = {
+    "E1": lambda c: f"{_app_duration(c.runs['last_good'])} → {_app_duration(c)}",
+    "E2": _s15_jobs,
+    "E3": _s15_stage_row,
+    "E4": _s15_summary,
+    "E5": _s15_longest_task,
+    "E6": _s15_exchange,
+    "E7": _s15_read_sizes,
+    "E8": _s15_write_metrics,
+    "E9": _s15_sort_spill,
+    "E10": _s15_spill_log,
+    "E11": _s15_biggest_file,
+    "E12": _same_conf_both,
+    "E13": _s15_events_input,
+    "E14": _s15_activity,
+}
+
 EVIDENCE = {"00-healthy-baseline": S00, "01-join-skew": S01, "02-shuffle-partitions-spill": S02,
             "03-memory-overhead-kills": S03, "04-small-files": S04, "05-missed-broadcast-join": S05,
             "09-bad-node-straggler": S09, "06-partition-pruning-failure": S06, "07-exploding-join": S07,
-            "12-fetch-failure-stage-retry": S12}
+            "12-fetch-failure-stage-retry": S12, "15-skewed-output": S15}
 
 
 # ---------------------------------------------------------------------------- solution.md
