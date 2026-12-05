@@ -1,0 +1,1327 @@
+events 6,000,000, customers 300,000, pages 46,261, shuffle partitions 24, local[4]
+
+=== execution 0: inputs  (0 AQE updates)
+ job 0 (inputs), stages [0], job scope None
+  stage 0 (8 tasks, parents []) ran 8 tasks: input 0 B / 6,000,000 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+
+=== execution 1: inputs  (0 AQE updates)
+ job 1 (inputs), stages [1], job scope None
+  stage 1 (1 tasks, parents []) ran 1 tasks: input 0 B / 46,261 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+
+=== execution 2: inputs  (0 AQE updates)
+ job 2 (inputs), stages [2], job scope None
+  stage 2 (2 tasks, parents []) ran 2 tasks: input 0 B / 300,000 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+
+=== execution 3: A1: count  (4 AQE updates)
+ job 6 (A1: count), stages [6], job scope {"id":"40","name":"Exchange"}
+  stage 6 (2 tasks, parents []) ran 2 tasks: input 1,374,566 B / 300,000 records, shuffle read 0 B, shuffle write 1,494,530 B — count at NativeMethodAccessorImpl.java:0
+      rdd 19 'FileScanRDD' scope {"id":"51","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+ job 7 (A1: count), stages [7], job scope {"id":"39","name":"BroadcastExchange"}
+  stage 7 (1 tasks, parents []) ran 1 tasks: input 203,872 B / 46,261 records, shuffle read 0 B, shuffle write 0 B — $anonfun$withThreadLocalCaptured$1 at Fu
+      rdd 18 'FileScanRDD' scope {"id":"49","name":"Scan parquet "} level [-] partitions 1 callsite '$anonfun$withThreadLocalCaptured$1'
+ job 8 (A1: count), stages [8], job scope {"id":"56","name":"Exchange"}
+  stage 8 (4 tasks, parents []) ran 4 tasks: input 55,617,399 B / 6,000,000 records, shuffle read 0 B, shuffle write 29,651,149 B — count at NativeMethodAccessorImpl.java:0
+      rdd 26 'FileScanRDD' scope {"id":"68","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 9 (A1: count), stages [9, 10, 11], job scope {"id":"69","name":"Exchange"}
+  stage 9 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 19 'FileScanRDD' scope {"id":"51","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 10 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 26 'FileScanRDD' scope {"id":"68","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 11 (8 tasks, parents [9, 10]) ran 8 tasks: input 0 B / 0 records, shuffle read 31,145,679 B, shuffle write 472 B — count at NativeMethodAccessorImpl.java:0
+ job 10 (A1: count), stages [15, 12, 13, 14], job scope {"id":"90","name":"collect"}
+  stage 12 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 19 'FileScanRDD' scope {"id":"51","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 13 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 26 'FileScanRDD' scope {"id":"68","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 14 (8 tasks, parents [12, 13]) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+  stage 15 (1 tasks, parents [14]) ran 1 tasks: input 0 B / 0 records, shuffle read 472 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+
+=== execution 4: A2: write events_enriched  (3 AQE updates)
+ job 11 (A2: write events_enriched), stages [16], job scope {"id":"110","name":"Exchange"}
+  stage 16 (2 tasks, parents []) ran 2 tasks: input 1,569,126 B / 300,000 records, shuffle read 0 B, shuffle write 4,732,595 B — parquet at NativeMethodAccessorImpl.java
+      rdd 40 'FileScanRDD' scope {"id":"119","name":"Scan parquet "} level [-] partitions 2 callsite 'parquet at NativeMethodAccessorImp'
+ job 12 (A2: write events_enriched), stages [17], job scope {"id":"109","name":"BroadcastExchange"}
+  stage 17 (1 tasks, parents []) ran 1 tasks: input 228,880 B / 46,261 records, shuffle read 0 B, shuffle write 0 B — $anonfun$withThreadLocalCaptured$1 at Fu
+      rdd 44 'FileScanRDD' scope {"id":"121","name":"Scan parquet "} level [-] partitions 1 callsite '$anonfun$withThreadLocalCaptured$1'
+ job 13 (A2: write events_enriched), stages [18], job scope {"id":"126","name":"Exchange"}
+  stage 18 (4 tasks, parents []) ran 4 tasks: input 163,451,288 B / 6,000,000 records, shuffle read 0 B, shuffle write 310,114,827 B — parquet at NativeMethodAccessorImpl.java
+      rdd 48 'FileScanRDD' scope {"id":"138","name":"Scan parquet "} level [-] partitions 4 callsite 'parquet at NativeMethodAccessorImp'
+ job 14 (A2: write events_enriched), stages [19, 20, 21], job scope None
+  stage 19 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 40 'FileScanRDD' scope {"id":"119","name":"Scan parquet "} level [-] partitions 2 callsite 'parquet at NativeMethodAccessorImp'
+  stage 20 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 48 'FileScanRDD' scope {"id":"138","name":"Scan parquet "} level [-] partitions 4 callsite 'parquet at NativeMethodAccessorImp'
+  stage 21 (24 tasks, parents [19, 20]) ran 24 tasks: input 0 B / 0 records, shuffle read 314,847,422 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+
+=== execution 5: A3: daily_funnel  (4 AQE updates)
+ job 15 (A3: daily_funnel), stages [22], job scope {"id":"172","name":"Exchange"}
+  stage 22 (2 tasks, parents []) ran 2 tasks: input 1,374,566 B / 300,000 records, shuffle read 0 B, shuffle write 1,494,530 B — parquet at NativeMethodAccessorImpl.java
+      rdd 59 'FileScanRDD' scope {"id":"183","name":"Scan parquet "} level [-] partitions 2 callsite 'parquet at NativeMethodAccessorImp'
+ job 16 (A3: daily_funnel), stages [23], job scope {"id":"171","name":"BroadcastExchange"}
+  stage 23 (1 tasks, parents []) ran 1 tasks: input 228,880 B / 46,261 records, shuffle read 0 B, shuffle write 0 B — $anonfun$withThreadLocalCaptured$1 at Fu
+      rdd 63 'FileScanRDD' scope {"id":"181","name":"Scan parquet "} level [-] partitions 1 callsite '$anonfun$withThreadLocalCaptured$1'
+ job 17 (A3: daily_funnel), stages [24], job scope {"id":"188","name":"Exchange"}
+  stage 24 (4 tasks, parents []) ran 4 tasks: input 61,511,151 B / 6,000,000 records, shuffle read 0 B, shuffle write 144,581,962 B — parquet at NativeMethodAccessorImpl.java
+      rdd 67 'FileScanRDD' scope {"id":"200","name":"Scan parquet "} level [-] partitions 4 callsite 'parquet at NativeMethodAccessorImp'
+ job 18 (A3: daily_funnel), stages [27, 25, 26], job scope {"id":"201","name":"Exchange"}
+  stage 25 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 59 'FileScanRDD' scope {"id":"183","name":"Scan parquet "} level [-] partitions 2 callsite 'parquet at NativeMethodAccessorImp'
+  stage 26 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 67 'FileScanRDD' scope {"id":"200","name":"Scan parquet "} level [-] partitions 4 callsite 'parquet at NativeMethodAccessorImp'
+  stage 27 (24 tasks, parents [25, 26]) ran 24 tasks: input 0 B / 0 records, shuffle read 146,076,492 B, shuffle write 1,608,766 B — parquet at NativeMethodAccessorImpl.java
+ job 19 (A3: daily_funnel), stages [30, 31, 28, 29], job scope None
+  stage 28 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 59 'FileScanRDD' scope {"id":"183","name":"Scan parquet "} level [-] partitions 2 callsite 'parquet at NativeMethodAccessorImp'
+  stage 29 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 67 'FileScanRDD' scope {"id":"200","name":"Scan parquet "} level [-] partitions 4 callsite 'parquet at NativeMethodAccessorImp'
+  stage 30 (24 tasks, parents [28, 29]) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+  stage 31 (1 tasks, parents [30]) ran 1 tasks: input 0 B / 0 records, shuffle read 1,608,766 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+
+=== execution 6: A4: customer_daily_activity  (3 AQE updates)
+ job 20 (A4: customer_daily_activity), stages [32], job scope {"id":"243","name":"Exchange"}
+  stage 32 (2 tasks, parents []) ran 2 tasks: input 1,374,566 B / 300,000 records, shuffle read 0 B, shuffle write 1,494,530 B — parquet at NativeMethodAccessorImpl.java
+      rdd 81 'FileScanRDD' scope {"id":"254","name":"Scan parquet "} level [-] partitions 2 callsite 'parquet at NativeMethodAccessorImp'
+ job 21 (A4: customer_daily_activity), stages [33], job scope {"id":"242","name":"BroadcastExchange"}
+  stage 33 (1 tasks, parents []) ran 1 tasks: input 203,872 B / 46,261 records, shuffle read 0 B, shuffle write 0 B — $anonfun$withThreadLocalCaptured$1 at Fu
+      rdd 83 'FileScanRDD' scope {"id":"252","name":"Scan parquet "} level [-] partitions 1 callsite '$anonfun$withThreadLocalCaptured$1'
+ job 22 (A4: customer_daily_activity), stages [34], job scope {"id":"259","name":"Exchange"}
+  stage 34 (4 tasks, parents []) ran 4 tasks: input 58,014,543 B / 6,000,000 records, shuffle read 0 B, shuffle write 61,595,242 B — parquet at NativeMethodAccessorImpl.java
+      rdd 89 'FileScanRDD' scope {"id":"271","name":"Scan parquet "} level [-] partitions 4 callsite 'parquet at NativeMethodAccessorImp'
+ job 23 (A4: customer_daily_activity), stages [37, 35, 36], job scope None
+  stage 35 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 89 'FileScanRDD' scope {"id":"271","name":"Scan parquet "} level [-] partitions 4 callsite 'parquet at NativeMethodAccessorImp'
+  stage 36 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 81 'FileScanRDD' scope {"id":"254","name":"Scan parquet "} level [-] partitions 2 callsite 'parquet at NativeMethodAccessorImp'
+  stage 37 (24 tasks, parents [35, 36]) ran 24 tasks: input 0 B / 0 records, shuffle read 63,089,772 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+
+=== execution 7: B1: count  (3 AQE updates)
+ job 27 (B1: count), stages [41], job scope {"id":"326","name":"Exchange"}
+  stage 41 (2 tasks, parents []) ran 2 tasks: input 1,569,126 B / 300,000 records, shuffle read 0 B, shuffle write 4,732,595 B — count at NativeMethodAccessorImpl.java:0
+      rdd 110 'FileScanRDD' scope {"id":"334","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+ job 28 (B1: count), stages [42], job scope {"id":"322","name":"BroadcastExchange"}
+  stage 42 (1 tasks, parents []) ran 1 tasks: input 228,880 B / 46,261 records, shuffle read 0 B, shuffle write 0 B — $anonfun$withThreadLocalCaptured$1 at Fu
+      rdd 106 'FileScanRDD' scope {"id":"332","name":"Scan parquet "} level [-] partitions 1 callsite '$anonfun$withThreadLocalCaptured$1'
+ job 29 (B1: count), stages [43], job scope {"id":"339","name":"Exchange"}
+  stage 43 (4 tasks, parents []) ran 4 tasks: input 163,451,288 B / 6,000,000 records, shuffle read 0 B, shuffle write 310,114,827 B — count at NativeMethodAccessorImpl.java:0
+      rdd 114 'FileScanRDD' scope {"id":"351","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 30 (B1: count), stages [45, 46, 44], job scope None
+  stage 44 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 114 'FileScanRDD' scope {"id":"351","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 45 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 110 'FileScanRDD' scope {"id":"334","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 46 (24 tasks, parents [45, 44]) ran 24 tasks: input 0 B / 0 records, shuffle read 314,847,422 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 125 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"368","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+ job 31 (B1: count), stages [48, 49, 47], job scope {"id":"369","name":"Exchange"}
+  stage 47 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 110 'FileScanRDD' scope {"id":"334","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 48 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 114 'FileScanRDD' scope {"id":"351","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 49 (24 tasks, parents [48, 47]) ran 24 tasks: input 268,433,912 B / 553 records, shuffle read 0 B, shuffle write 1,416 B — count at NativeMethodAccessorImpl.java:0
+      rdd 125 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"368","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+ job 32 (B1: count), stages [51, 52, 53, 50], job scope {"id":"381","name":"collect"}
+  stage 50 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 110 'FileScanRDD' scope {"id":"334","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 51 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 114 'FileScanRDD' scope {"id":"351","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 52 (24 tasks, parents [51, 50]) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 125 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"368","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+  stage 53 (1 tasks, parents [52]) ran 1 tasks: input 0 B / 0 records, shuffle read 1,416 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+
+=== execution 8: B2: write events_enriched  (2 AQE updates)
+ job 33 (B2: write events_enriched), stages [56, 54, 55], job scope None
+  stage 54 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 114 'FileScanRDD' scope {"id":"351","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 55 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 110 'FileScanRDD' scope {"id":"334","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 56 (24 tasks, parents [54, 55]) ran 24 tasks: input 268,433,912 B / 553 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 125 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"368","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+
+=== execution 9: B3: daily_funnel  (3 AQE updates)
+ job 34 (B3: daily_funnel), stages [57, 58, 59], job scope {"id":"418","name":"Exchange"}
+  stage 57 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 110 'FileScanRDD' scope {"id":"334","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 58 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 114 'FileScanRDD' scope {"id":"351","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 59 (24 tasks, parents [57, 58]) ran 24 tasks: input 268,433,912 B / 553 records, shuffle read 0 B, shuffle write 1,608,766 B — parquet at NativeMethodAccessorImpl.java
+      rdd 125 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"368","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+ job 35 (B3: daily_funnel), stages [63, 60, 61, 62], job scope None
+  stage 60 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 110 'FileScanRDD' scope {"id":"334","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 61 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 114 'FileScanRDD' scope {"id":"351","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 62 (24 tasks, parents [60, 61]) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 125 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"368","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+  stage 63 (1 tasks, parents [62]) ran 1 tasks: input 0 B / 0 records, shuffle read 1,608,766 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+
+=== execution 10: B4: customer_daily_activity  (2 AQE updates)
+ job 36 (B4: customer_daily_activity), stages [66, 64, 65], job scope None
+  stage 64 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 114 'FileScanRDD' scope {"id":"351","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 65 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 110 'FileScanRDD' scope {"id":"334","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 66 (24 tasks, parents [64, 65]) ran 24 tasks: input 268,433,912 B / 553 records, shuffle read 0 B, shuffle write 0 B — parquet at NativeMethodAccessorImpl.java
+      rdd 125 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"368","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+
+=== execution 11: C1: count  (3 AQE updates)
+ job 43 (C1: count), stages [73], job scope {"id":"485","name":"Exchange"}
+  stage 73 (2 tasks, parents []) ran 2 tasks: input 1,569,126 B / 300,000 records, shuffle read 0 B, shuffle write 4,732,595 B — count at NativeMethodAccessorImpl.java:0
+      rdd 164 'FileScanRDD' scope {"id":"496","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+ job 44 (C1: count), stages [74], job scope {"id":"484","name":"BroadcastExchange"}
+  stage 74 (1 tasks, parents []) ran 1 tasks: input 228,880 B / 46,261 records, shuffle read 0 B, shuffle write 0 B — $anonfun$withThreadLocalCaptured$1 at Fu
+      rdd 165 'FileScanRDD' scope {"id":"494","name":"Scan parquet "} level [-] partitions 1 callsite '$anonfun$withThreadLocalCaptured$1'
+ job 45 (C1: count), stages [75], job scope {"id":"501","name":"Exchange"}
+  stage 75 (4 tasks, parents []) ran 4 tasks: input 163,451,288 B / 6,000,000 records, shuffle read 0 B, shuffle write 310,114,827 B — count at NativeMethodAccessorImpl.java:0
+      rdd 172 'FileScanRDD' scope {"id":"513","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 46 (C1: count), stages [78, 76, 77], job scope None
+  stage 76 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 172 'FileScanRDD' scope {"id":"513","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 77 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 164 'FileScanRDD' scope {"id":"496","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 78 (24 tasks, parents [76, 77]) ran 24 tasks: input 0 B / 0 records, shuffle read 314,847,422 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 183 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"530","name":"mapPartitionsInternal"} level [Disk Memory Serialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+ job 47 (C1: count), stages [81, 79, 80], job scope {"id":"531","name":"Exchange"}
+  stage 79 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 164 'FileScanRDD' scope {"id":"496","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 80 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 172 'FileScanRDD' scope {"id":"513","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 81 (24 tasks, parents [79, 80]) ran 24 tasks: input 175,670,713 B / 553 records, shuffle read 0 B, shuffle write 1,416 B — count at NativeMethodAccessorImpl.java:0
+      rdd 183 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"530","name":"mapPartitionsInternal"} level [Disk Memory Serialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+ job 48 (C1: count), stages [84, 85, 82, 83], job scope {"id":"543","name":"collect"}
+  stage 82 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 164 'FileScanRDD' scope {"id":"496","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 83 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 172 'FileScanRDD' scope {"id":"513","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 84 (24 tasks, parents [82, 83]) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 183 'AdaptiveSparkPlan isFinalPlan=false' scope {"id":"530","name":"mapPartitionsInternal"} level [Disk Memory Serialized 1x] partitions 24 callsite 'count at NativeMethodAccessorImpl.'
+  stage 85 (1 tasks, parents [84]) ran 1 tasks: input 0 B / 0 records, shuffle read 1,416 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+
+=== execution 12: C2: count  (4 AQE updates)
+ job 49 (C2: count), stages [86], job scope {"id":"569","name":"Exchange"}
+  stage 86 (2 tasks, parents []) ran 2 tasks: input 1,374,566 B / 300,000 records, shuffle read 0 B, shuffle write 1,494,530 B — count at NativeMethodAccessorImpl.java:0
+      rdd 196 'FileScanRDD' scope {"id":"580","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+ job 50 (C2: count), stages [87], job scope {"id":"568","name":"BroadcastExchange"}
+  stage 87 (1 tasks, parents []) ran 1 tasks: input 203,872 B / 46,261 records, shuffle read 0 B, shuffle write 0 B — $anonfun$withThreadLocalCaptured$1 at Fu
+      rdd 192 'FileScanRDD' scope {"id":"578","name":"Scan parquet "} level [-] partitions 1 callsite '$anonfun$withThreadLocalCaptured$1'
+ job 51 (C2: count), stages [88], job scope {"id":"585","name":"Exchange"}
+  stage 88 (4 tasks, parents []) ran 4 tasks: input 55,617,399 B / 6,000,000 records, shuffle read 0 B, shuffle write 29,651,149 B — count at NativeMethodAccessorImpl.java:0
+      rdd 200 'FileScanRDD' scope {"id":"597","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 52 (C2: count), stages [89, 90, 91], job scope {"id":"598","name":"Exchange"}
+  stage 89 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 196 'FileScanRDD' scope {"id":"580","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 90 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 200 'FileScanRDD' scope {"id":"597","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 91 (8 tasks, parents [89, 90]) ran 8 tasks: input 0 B / 0 records, shuffle read 31,145,679 B, shuffle write 472 B — count at NativeMethodAccessorImpl.java:0
+ job 53 (C2: count), stages [93, 94, 95, 92], job scope {"id":"619","name":"collect"}
+  stage 92 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 196 'FileScanRDD' scope {"id":"580","name":"Scan parquet "} level [-] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 93 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 200 'FileScanRDD' scope {"id":"597","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 94 (8 tasks, parents [93, 92]) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+  stage 95 (1 tasks, parents [94]) ran 1 tasks: input 0 B / 0 records, shuffle read 472 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+
+=== execution 13: D1 round 0: cache + count  (3 AQE updates)
+ job 55 (D1 round 0: cache + count), stages [97], job scope None
+  stage 97 (4 tasks, parents []) ran 4 tasks: input 122,737,844 B / 5,414,000 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 216 'FileScanRDD' scope {"id":"646","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 220 '*(1) ColumnarToRow' scope {"id":"648","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 56 (D1 round 0: cache + count), stages [98], job scope {"id":"649","name":"Exchange"}
+  stage 98 (4 tasks, parents []) ran 4 tasks: input 268,395,544 B / 543 records, shuffle read 0 B, shuffle write 236 B — count at NativeMethodAccessorImpl.java:0
+      rdd 216 'FileScanRDD' scope {"id":"646","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 220 '*(1) ColumnarToRow' scope {"id":"648","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 57 (D1 round 0: cache + count), stages [99, 100], job scope {"id":"661","name":"collect"}
+  stage 99 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 216 'FileScanRDD' scope {"id":"646","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 220 '*(1) ColumnarToRow' scope {"id":"648","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 100 (1 tasks, parents [99]) ran 1 tasks: input 0 B / 0 records, shuffle read 236 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+
+=== execution 14: D2 round 0: noop write from the cache  (2 AQE updates)
+ job 58 (D2 round 0: noop write from the cache), stages [101], job scope None
+  stage 101 (4 tasks, parents []) ran 4 tasks: input 268,395,544 B / 543 records, shuffle read 0 B, shuffle write 0 B — save at NativeMethodAccessorImpl.java:0
+      rdd 216 'FileScanRDD' scope {"id":"646","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 220 '*(1) ColumnarToRow' scope {"id":"648","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+
+=== execution 15: D3 round 0: noop write from Parquet  (0 AQE updates)
+ job 60 (D3 round 0: noop write from Parquet), stages [103], job scope None
+  stage 103 (4 tasks, parents []) ran 4 tasks: input 122,737,844 B / 5,414,000 records, shuffle read 0 B, shuffle write 0 B — save at NativeMethodAccessorImpl.java:0
+      rdd 234 'FileScanRDD' scope {"id":"690","name":"Scan parquet "} level [-] partitions 4 callsite 'save at NativeMethodAccessorImpl.j'
+
+=== execution 16: D1 round 1: cache + count  (3 AQE updates)
+ job 62 (D1 round 1: cache + count), stages [105], job scope None
+  stage 105 (4 tasks, parents []) ran 4 tasks: input 122,737,844 B / 5,414,000 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 239 'FileScanRDD' scope {"id":"702","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 243 '*(1) ColumnarToRow' scope {"id":"704","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 63 (D1 round 1: cache + count), stages [106], job scope {"id":"705","name":"Exchange"}
+  stage 106 (4 tasks, parents []) ran 4 tasks: input 268,395,544 B / 543 records, shuffle read 0 B, shuffle write 236 B — count at NativeMethodAccessorImpl.java:0
+      rdd 239 'FileScanRDD' scope {"id":"702","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 243 '*(1) ColumnarToRow' scope {"id":"704","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 64 (D1 round 1: cache + count), stages [107, 108], job scope {"id":"717","name":"collect"}
+  stage 107 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 239 'FileScanRDD' scope {"id":"702","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 243 '*(1) ColumnarToRow' scope {"id":"704","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 108 (1 tasks, parents [107]) ran 1 tasks: input 0 B / 0 records, shuffle read 236 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+
+=== execution 17: D2 round 1: noop write from the cache  (2 AQE updates)
+ job 65 (D2 round 1: noop write from the cache), stages [109], job scope None
+  stage 109 (4 tasks, parents []) ran 4 tasks: input 268,395,544 B / 543 records, shuffle read 0 B, shuffle write 0 B — save at NativeMethodAccessorImpl.java:0
+      rdd 239 'FileScanRDD' scope {"id":"702","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 243 '*(1) ColumnarToRow' scope {"id":"704","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+
+=== execution 18: D3 round 1: noop write from Parquet  (0 AQE updates)
+ job 67 (D3 round 1: noop write from Parquet), stages [111], job scope None
+  stage 111 (4 tasks, parents []) ran 4 tasks: input 122,737,844 B / 5,414,000 records, shuffle read 0 B, shuffle write 0 B — save at NativeMethodAccessorImpl.java:0
+      rdd 257 'FileScanRDD' scope {"id":"746","name":"Scan parquet "} level [-] partitions 4 callsite 'save at NativeMethodAccessorImpl.j'
+
+=== execution 19: D1 round 2: cache + count  (3 AQE updates)
+ job 69 (D1 round 2: cache + count), stages [113], job scope None
+  stage 113 (4 tasks, parents []) ran 4 tasks: input 122,737,844 B / 5,414,000 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 262 'FileScanRDD' scope {"id":"758","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 266 '*(1) ColumnarToRow' scope {"id":"760","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 70 (D1 round 2: cache + count), stages [114], job scope {"id":"761","name":"Exchange"}
+  stage 114 (4 tasks, parents []) ran 4 tasks: input 268,395,544 B / 543 records, shuffle read 0 B, shuffle write 236 B — count at NativeMethodAccessorImpl.java:0
+      rdd 262 'FileScanRDD' scope {"id":"758","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 266 '*(1) ColumnarToRow' scope {"id":"760","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+ job 71 (D1 round 2: cache + count), stages [115, 116], job scope {"id":"773","name":"collect"}
+  stage 115 (4 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 262 'FileScanRDD' scope {"id":"758","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 266 '*(1) ColumnarToRow' scope {"id":"760","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+  stage 116 (1 tasks, parents [115]) ran 1 tasks: input 0 B / 0 records, shuffle read 236 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+
+=== execution 20: D2 round 2: noop write from the cache  (2 AQE updates)
+ job 72 (D2 round 2: noop write from the cache), stages [117], job scope None
+  stage 117 (4 tasks, parents []) ran 4 tasks: input 268,395,544 B / 543 records, shuffle read 0 B, shuffle write 0 B — save at NativeMethodAccessorImpl.java:0
+      rdd 262 'FileScanRDD' scope {"id":"758","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 266 '*(1) ColumnarToRow' scope {"id":"760","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+
+=== execution 21: D3 round 2: noop write from Parquet  (0 AQE updates)
+ job 74 (D3 round 2: noop write from Parquet), stages [119], job scope None
+  stage 119 (4 tasks, parents []) ran 4 tasks: input 122,737,844 B / 5,414,000 records, shuffle read 0 B, shuffle write 0 B — save at NativeMethodAccessorImpl.java:0
+      rdd 280 'FileScanRDD' scope {"id":"802","name":"Scan parquet "} level [-] partitions 4 callsite 'save at NativeMethodAccessorImpl.j'
+
+=== execution 22: D4: cache in 2 blocks + count  (3 AQE updates)
+ job 76 (D4: cache in 2 blocks + count), stages [121], job scope None
+  stage 121 (2 tasks, parents []) ran 2 tasks: input 122,737,844 B / 5,414,000 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 285 'FileScanRDD' scope {"id":"815","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 290 'Coalesce 2' scope {"id":"817","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+ job 77 (D4: cache in 2 blocks + count), stages [122], job scope {"id":"818","name":"Exchange"}
+  stage 122 (2 tasks, parents []) ran 2 tasks: input 268,395,120 B / 543 records, shuffle read 0 B, shuffle write 118 B — count at NativeMethodAccessorImpl.java:0
+      rdd 285 'FileScanRDD' scope {"id":"815","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 290 'Coalesce 2' scope {"id":"817","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+ job 78 (D4: cache in 2 blocks + count), stages [123, 124], job scope {"id":"830","name":"collect"}
+  stage 123 (2 tasks, parents []) skipped: input 0 B / 0 records, shuffle read 0 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+      rdd 285 'FileScanRDD' scope {"id":"815","name":"Scan parquet "} level [-] partitions 4 callsite 'count at NativeMethodAccessorImpl.'
+      rdd 290 'Coalesce 2' scope {"id":"817","name":"mapPartitionsInternal"} level [Disk Memory Deserialized 1x] partitions 2 callsite 'count at NativeMethodAccessorImpl.'
+  stage 124 (1 tasks, parents [123]) ran 1 tasks: input 0 B / 0 records, shuffle read 118 B, shuffle write 0 B — count at NativeMethodAccessorImpl.java:0
+
+=== jobs outside SQL executions
+ job 3 (inputs), stages [3]
+ job 4 (inputs), stages [4]
+ job 5 (inputs), stages [5]
+ job 24 (A4: customer_daily_activity), stages [38]
+ job 25 (A4: customer_daily_activity), stages [39]
+ job 26 (A4: customer_daily_activity), stages [40]
+ job 37 (B4: customer_daily_activity), stages [67]
+ job 38 (B4: customer_daily_activity), stages [68]
+ job 39 (B4: customer_daily_activity), stages [69]
+ job 40 (B4: customer_daily_activity), stages [70]
+ job 41 (B4: customer_daily_activity), stages [71]
+ job 42 (B4: customer_daily_activity), stages [72]
+ job 54 (C2: count), stages [96]
+ job 59 (D3 round 0: noop write from Parquet), stages [102]
+ job 61 (D3 round 0: noop write from Parquet), stages [104]
+ job 66 (D3 round 1: noop write from Parquet), stages [110]
+ job 68 (D3 round 1: noop write from Parquet), stages [112]
+ job 73 (D3 round 2: noop write from Parquet), stages [118]
+ job 75 (D3 round 2: noop write from Parquet), stages [120]
+
+=== plan of execution 3 (A1: count)
+== Physical Plan ==
+AdaptiveSparkPlan (47)
++- == Final Plan ==
+   * HashAggregate (29)
+   +- ShuffleQueryStage (28), Statistics(sizeInBytes=128.0 B, rowCount=8)
+      +- Exchange (27)
+         +- * HashAggregate (26)
+            +- * Project (25)
+               +- * SortMergeJoin Inner (24)
+                  :- * Sort (15)
+                  :  +- AQEShuffleRead (14)
+                  :     +- ShuffleQueryStage (13), Statistics(sizeInBytes=85.1 MiB, rowCount=5.58E+6)
+                  :        +- Exchange (12)
+                  :           +- * Project (11)
+                  :              +- * BroadcastHashJoin Inner BuildRight (10)
+                  :                 :- * Project (4)
+                  :                 :  +- * Filter (3)
+                  :                 :     +- * ColumnarToRow (2)
+                  :                 :        +- Scan parquet  (1)
+                  :                 +- BroadcastQueryStage (9), Statistics(sizeInBytes=2.4 MiB, rowCount=4.63E+4)
+                  :                    +- BroadcastExchange (8)
+                  :                       +- * Filter (7)
+                  :                          +- * ColumnarToRow (6)
+                  :                             +- Scan parquet  (5)
+                  +- * Sort (23)
+                     +- AQEShuffleRead (22)
+                        +- ShuffleQueryStage (21), Statistics(sizeInBytes=4.4 MiB, rowCount=2.91E+5)
+                           +- Exchange (20)
+                              +- * Project (19)
+                                 +- * Filter (18)
+                                    +- * ColumnarToRow (17)
+                                       +- Scan parquet  (16)
++- == Initial Plan ==
+   HashAggregate (46)
+   +- Exchange (45)
+      +- HashAggregate (44)
+         +- Project (43)
+            +- SortMergeJoin Inner (42)
+               :- Sort (37)
+               :  +- Exchange (36)
+               :     +- Project (35)
+               :        +- BroadcastHashJoin Inner BuildRight (34)
+               :           :- Project (31)
+               :           :  +- Filter (30)
+               :           :     +- Scan parquet  (1)
+               :           +- BroadcastExchange (33)
+               :              +- Filter (32)
+               :                 +- Scan parquet  (5)
+               +- Sort (41)
+                  +- Exchange (40)
+                     +- Project (39)
+                        +- Filter (38)
+                           +- Scan parquet  (16)
+   (1) Scan parquet 
+   Output [4]: [customer_id#69L, page_id#70L, is_bot#76, dt#77]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026-12-08]
+   PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+   ReadSchema: struct<customer_id:bigint,page_id:bigint,is_bot:boolean>
+   (5) Scan parquet 
+   Output [1]: [page_id#90L]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages]
+   PushedFilters: [IsNotNull(page_id)]
+   ReadSchema: struct<page_id:bigint>
+   (8) BroadcastExchange
+   Input [1]: [page_id#90L]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=164]
+   (12) Exchange
+   Input [1]: [customer_id#69L]
+   Arguments: hashpartitioning(customer_id#69L, 24), ENSURE_REQUIREMENTS, [plan_id=267]
+   (16) Scan parquet 
+   Output [2]: [customer_id#96L, is_deleted#100]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers]
+   PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+   ReadSchema: struct<customer_id:bigint,is_deleted:boolean>
+   (20) Exchange
+   Input [1]: [customer_id#96L]
+   Arguments: hashpartitioning(customer_id#96L, 24), ENSURE_REQUIREMENTS, [plan_id=185]
+   (26) HashAggregate [codegen id : 6]
+   Input: []
+   Keys: []
+   Functions [1]: [partial_count(1)]
+   Aggregate Attributes [1]: [count#176L]
+   Results [1]: [count#177L]
+   (27) Exchange
+   Input [1]: [count#177L]
+   Arguments: SinglePartition, ENSURE_REQUIREMENTS, [plan_id=363]
+   (29) HashAggregate [codegen id : 7]
+   Input [1]: [count#177L]
+   Keys: []
+   Functions [1]: [count(1)]
+   Aggregate Attributes [1]: [count(1)#173L]
+   Results [1]: [count(1)#173L AS count#174L]
+   (33) BroadcastExchange
+   Input [1]: [page_id#90L]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=110]
+   (36) Exchange
+   Input [1]: [customer_id#69L]
+   Arguments: hashpartitioning(customer_id#69L, 24), ENSURE_REQUIREMENTS, [plan_id=115]
+   (40) Exchange
+   Input [1]: [customer_id#96L]
+   Arguments: hashpartitioning(customer_id#96L, 24), ENSURE_REQUIREMENTS, [plan_id=116]
+   (44) HashAggregate
+   Input: []
+   Keys: []
+   Functions [1]: [partial_count(1)]
+   Aggregate Attributes [1]: [count#176L]
+   Results [1]: [count#177L]
+   (45) Exchange
+   Input [1]: [count#177L]
+   Arguments: SinglePartition, ENSURE_REQUIREMENTS, [plan_id=123]
+   (46) HashAggregate
+   Input [1]: [count#177L]
+   Keys: []
+   Functions [1]: [count(1)]
+   Aggregate Attributes [1]: [count(1)#173L]
+   Results [1]: [count(1)#173L AS count#174L]
+
+=== plan of execution 6 (A4: customer_daily_activity)
+== Physical Plan ==
+AdaptiveSparkPlan (49)
++- == Final Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (28)
+   +- WriteFiles (27)
+      +- * Sort (26)
+         +- * HashAggregate (25)
+            +- * HashAggregate (24)
+               +- * Project (23)
+                  +- * SortMergeJoin Inner (22)
+                     :- * Sort (14)
+                     :  +- ShuffleQueryStage (13), Statistics(sizeInBytes=212.9 MiB, rowCount=5.58E+6)
+                     :     +- Exchange (12)
+                     :        +- * Project (11)
+                     :           +- * BroadcastHashJoin Inner BuildRight (10)
+                     :              :- * Project (4)
+                     :              :  +- * Filter (3)
+                     :              :     +- * ColumnarToRow (2)
+                     :              :        +- Scan parquet  (1)
+                     :              +- BroadcastQueryStage (9), Statistics(sizeInBytes=2.4 MiB, rowCount=4.63E+4)
+                     :                 +- BroadcastExchange (8)
+                     :                    +- * Filter (7)
+                     :                       +- * ColumnarToRow (6)
+                     :                          +- Scan parquet  (5)
+                     +- * Sort (21)
+                        +- ShuffleQueryStage (20), Statistics(sizeInBytes=4.4 MiB, rowCount=2.91E+5)
+                           +- Exchange (19)
+                              +- * Project (18)
+                                 +- * Filter (17)
+                                    +- * ColumnarToRow (16)
+                                       +- Scan parquet  (15)
++- == Initial Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (48)
+   +- WriteFiles (47)
+      +- Sort (46)
+         +- HashAggregate (45)
+            +- HashAggregate (44)
+               +- Project (43)
+                  +- SortMergeJoin Inner (42)
+                     :- Sort (37)
+                     :  +- Exchange (36)
+                     :     +- Project (35)
+                     :        +- BroadcastHashJoin Inner BuildRight (34)
+                     :           :- Project (31)
+                     :           :  +- Filter (30)
+                     :           :     +- Scan parquet  (29)
+                     :           +- BroadcastExchange (33)
+                     :              +- Filter (32)
+                     :                 +- Scan parquet  (5)
+                     +- Sort (41)
+                        +- Exchange (40)
+                           +- Project (39)
+                              +- Filter (38)
+                                 +- Scan parquet  (15)
+   (1) Scan parquet 
+   Output [6]: [event_ts#67, customer_id#69L, page_id#70L, revenue#75, is_bot#76, dt#77]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026-12-08]
+   PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+   ReadSchema: struct<event_ts:timestamp,customer_id:bigint,page_id:bigint,revenue:double,is_bot:boolean>
+   (5) Scan parquet 
+   Output [1]: [page_id#90L]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages]
+   PushedFilters: [IsNotNull(page_id)]
+   ReadSchema: struct<page_id:bigint>
+   (8) BroadcastExchange
+   Input [1]: [page_id#90L]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1217]
+   (12) Exchange
+   Input [4]: [event_ts#67, customer_id#69L, revenue#75, dt#77]
+   Arguments: hashpartitioning(customer_id#69L, 24), ENSURE_REQUIREMENTS, [plan_id=1334]
+   (15) Scan parquet 
+   Output [2]: [customer_id#96L, is_deleted#100]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers]
+   PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+   ReadSchema: struct<customer_id:bigint,is_deleted:boolean>
+   (19) Exchange
+   Input [1]: [customer_id#96L]
+   Arguments: hashpartitioning(customer_id#96L, 24), ENSURE_REQUIREMENTS, [plan_id=1245]
+   (24) HashAggregate [codegen id : 6]
+   Input [4]: [customer_id#69L, event_ts#67, revenue#75, dt#77]
+   Keys [2]: [dt#77, customer_id#69L]
+   Functions [4]: [partial_count(1), partial_sum(revenue#75), partial_min(event_ts#67), partial_max(event_ts#67)]
+   Aggregate Attributes [4]: [count#272L, sum#273, min#274, max#275]
+   Results [6]: [dt#77, customer_id#69L, count#276L, sum#277, min#278, max#279]
+   (25) HashAggregate [codegen id : 6]
+   Input [6]: [dt#77, customer_id#69L, count#276L, sum#277, min#278, max#279]
+   Keys [2]: [dt#77, customer_id#69L]
+   Functions [4]: [count(1), sum(revenue#75), min(event_ts#67), max(event_ts#67)]
+   Aggregate Attributes [4]: [count(1)#252L, sum(revenue#75)#254, min(event_ts#67)#256, max(event_ts#67)#258]
+   Results [6]: [dt#77, customer_id#69L, count(1)#252L AS events#253L, sum(revenue#75)#254 AS spend#255, min(event_ts#67)#256 AS first_seen#257, max(event_ts#67)#258 AS last_seen#259]
+   (29) Scan parquet 
+   Output [6]: [event_ts#67, customer_id#69L, page_id#70L, revenue#75, is_bot#76, dt#77]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026-12-08]
+   PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+   ReadSchema: struct<event_ts:timestamp,customer_id:bigint,page_id:bigint,revenue:double,is_bot:boolean>
+   (33) BroadcastExchange
+   Input [1]: [page_id#90L]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1179]
+   (36) Exchange
+   Input [4]: [event_ts#67, customer_id#69L, revenue#75, dt#77]
+   Arguments: hashpartitioning(customer_id#69L, 24), ENSURE_REQUIREMENTS, [plan_id=1184]
+   (40) Exchange
+   Input [1]: [customer_id#96L]
+   Arguments: hashpartitioning(customer_id#96L, 24), ENSURE_REQUIREMENTS, [plan_id=1185]
+   (44) HashAggregate
+   Input [4]: [customer_id#69L, event_ts#67, revenue#75, dt#77]
+   Keys [2]: [dt#77, customer_id#69L]
+   Functions [4]: [partial_count(1), partial_sum(revenue#75), partial_min(event_ts#67), partial_max(event_ts#67)]
+   Aggregate Attributes [4]: [count#272L, sum#273, min#274, max#275]
+   Results [6]: [dt#77, customer_id#69L, count#276L, sum#277, min#278, max#279]
+   (45) HashAggregate
+   Input [6]: [dt#77, customer_id#69L, count#276L, sum#277, min#278, max#279]
+   Keys [2]: [dt#77, customer_id#69L]
+   Functions [4]: [count(1), sum(revenue#75), min(event_ts#67), max(event_ts#67)]
+   Aggregate Attributes [4]: [count(1)#252L, sum(revenue#75)#254, min(event_ts#67)#256, max(event_ts#67)#258]
+   Results [6]: [dt#77, customer_id#69L, count(1)#252L AS events#253L, sum(revenue#75)#254 AS spend#255, min(event_ts#67)#256 AS first_seen#257, max(event_ts#67)#258 AS last_seen#259]
+
+=== plan of execution 7 (B1: count)
+== Physical Plan ==
+AdaptiveSparkPlan (49)
++- == Final Plan ==
+   * HashAggregate (45)
+   +- ShuffleQueryStage (44), Statistics(sizeInBytes=384.0 B, rowCount=24)
+      +- Exchange (43)
+         +- * HashAggregate (42)
+            +- TableCacheQueryStage (41), Statistics(sizeInBytes=615.3 MiB, rowCount=5.41E+6)
+               +- InMemoryTableScan (1)
+                     +- InMemoryRelation (2)
+                           +- AdaptiveSparkPlan (40)
+                           +- == Final Plan ==
+                              * Project (25)
+                              +- * SortMergeJoin Inner (24)
+                                 :- * Sort (16)
+                                 :  +- ShuffleQueryStage (15), Statistics(sizeInBytes=791.9 MiB, rowCount=5.58E+6)
+                                 :     +- Exchange (14)
+                                 :        +- * Project (13)
+                                 :           +- * BroadcastHashJoin Inner BuildRight (12)
+                                 :              :- * Project (6)
+                                 :              :  +- * Filter (5)
+                                 :              :     +- * ColumnarToRow (4)
+                                 :              :        +- Scan parquet  (3)
+                                 :              +- BroadcastQueryStage (11), Statistics(sizeInBytes=4.4 MiB, rowCount=4.63E+4)
+                                 :                 +- BroadcastExchange (10)
+                                 :                    +- * Filter (9)
+                                 :                       +- * ColumnarToRow (8)
+                                 :                          +- Scan parquet  (7)
+                                 +- * Sort (23)
+                                    +- ShuffleQueryStage (22), Statistics(sizeInBytes=17.8 MiB, rowCount=2.91E+5)
+                                       +- Exchange (21)
+                                          +- * Project (20)
+                                             +- * Filter (19)
+                                                +- * ColumnarToRow (18)
+                                                   +- Scan parquet  (17)
+                           +- == Initial Plan ==
+                              Project (39)
+                              +- SortMergeJoin Inner (38)
+                                 :- Sort (33)
+                                 :  +- Exchange (32)
+                                 :     +- Project (31)
+                                 :        +- BroadcastHashJoin Inner BuildRight (30)
+                                 :           :- Project (27)
+                                 :           :  +- Filter (26)
+                                 :           :     +- Scan parquet  (3)
+                                 :           +- BroadcastExchange (29)
+                                 :              +- Filter (28)
+                                 :                 +- Scan parquet  (7)
+                                 +- Sort (37)
+                                    +- Exchange (36)
+                                       +- Project (35)
+                                          +- Filter (34)
+                                             +- Scan parquet  (17)
++- == Initial Plan ==
+   HashAggregate (48)
+   +- Exchange (47)
+      +- HashAggregate (46)
+         +- InMemoryTableScan (1)
+               +- InMemoryRelation (2)
+                     +- AdaptiveSparkPlan (40)
+                     +- == Final Plan ==
+                        * Project (25)
+                        +- * SortMergeJoin Inner (24)
+                           :- * Sort (16)
+                           :  +- ShuffleQueryStage (15), Statistics(sizeInBytes=791.9 MiB, rowCount=5.58E+6)
+                           :     +- Exchange (14)
+                           :        +- * Project (13)
+                           :           +- * BroadcastHashJoin Inner BuildRight (12)
+                           :              :- * Project (6)
+                           :              :  +- * Filter (5)
+                           :              :     +- * ColumnarToRow (4)
+                           :              :        +- Scan parquet  (3)
+                           :              +- BroadcastQueryStage (11), Statistics(sizeInBytes=4.4 MiB, rowCount=4.63E+4)
+                           :                 +- BroadcastExchange (10)
+                           :                    +- * Filter (9)
+                           :                       +- * ColumnarToRow (8)
+                           :                          +- Scan parquet  (7)
+                           +- * Sort (23)
+                              +- ShuffleQueryStage (22), Statistics(sizeInBytes=17.8 MiB, rowCount=2.91E+5)
+                                 +- Exchange (21)
+                                    +- * Project (20)
+                                       +- * Filter (19)
+                                          +- * ColumnarToRow (18)
+                                             +- Scan parquet  (17)
+                     +- == Initial Plan ==
+                        Project (39)
+                        +- SortMergeJoin Inner (38)
+                           :- Sort (33)
+                           :  +- Exchange (32)
+                           :     +- Project (31)
+                           :        +- BroadcastHashJoin Inner BuildRight (30)
+                           :           :- Project (27)
+                           :           :  +- Filter (26)
+                           :           :     +- Scan parquet  (3)
+                           :           +- BroadcastExchange (29)
+                           :              +- Filter (28)
+                           :                 +- Scan parquet  (7)
+                           +- Sort (37)
+                              +- Exchange (36)
+                                 +- Project (35)
+                                    +- Filter (34)
+                                       +- Scan parquet  (17)
+   (1) InMemoryTableScan
+   Output: []
+   (2) InMemoryRelation
+   Arguments: [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313], CachedRDDBuilder(org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer@323b3892,StorageLevel(disk, memory, deserialized, 1 replicas),AdaptiveSparkPlan isFinalPlan=true
+   +- == Final Plan ==
+      *(6) Project [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+      +- *(6) SortMergeJoin [customer_id#283L], [customer_id#310L], Inner
+         :- *(4) Sort [customer_id#283L ASC NULLS FIRST], false, 0
+         :  +- ShuffleQueryStage 2
+         :     +- Exchange hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1627]
+         :        +- *(3) Project [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+         :           +- *(3) BroadcastHashJoin [page_id#284L], [page_id#304L], Inner, BuildRight, false
+         :              :- *(3) Project [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, device#287, country#288, revenue#289, lower(regexp_extract(page_url#286, utm_campaign=([^&]+), 1)) AS campaign#321, dt#291]
+         :              :  +- *(3) Filter (((isnotnull(is_bot#290) AND NOT is_bot#290) AND isnotnull(page_id#284L)) AND isnotnull(customer_id#283L))
+         :              :     +- *(3) ColumnarToRow
+         :              :        +- FileScan parquet [event_id#280L,event_ts#281,session_id#282L,customer_id#283L,page_id#284L,event_type#285,page_url#286,device#287,country#288,revenue#289,is_bot#290,dt#291] Batched: true, DataFilters: [isnotnull(is_bot#290), NOT is_bot#290, isnotnull(page_id#284L), isnotnull(customer_id#283L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026..., PartitionFilters: [], PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)], ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,eve...
+         :              +- BroadcastQueryStage 0
+         :                 +- BroadcastExchange HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1539]
+         :                    +- *(1) Filter isnotnull(page_id#304L)
+         :                       +- *(1) ColumnarToRow
+         :                          +- FileScan parquet [page_id#304L,page_type#305,funnel_step#306] Batched: true, DataFilters: [isnotnull(page_id#304L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages], PartitionFilters: [], PushedFilters: [IsNotNull(page_id)], ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+         +- *(5) Sort [customer_id#310L ASC NULLS FIRST], false, 0
+            +- ShuffleQueryStage 1
+               +- Exchange hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1567]
+                  +- *(2) Project [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+                     +- *(2) Filter ((isnotnull(is_deleted#314) AND NOT is_deleted#314) AND isnotnull(customer_id#310L))
+                        +- *(2) ColumnarToRow
+                           +- FileScan parquet [customer_id#310L,segment#311,loyalty_tier#312,home_country#313,is_deleted#314] Batched: true, DataFilters: [isnotnull(is_deleted#314), NOT is_deleted#314, isnotnull(customer_id#310L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers], PartitionFilters: [], PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)], ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   +- == Initial Plan ==
+      Project [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+      +- SortMergeJoin [customer_id#283L], [customer_id#310L], Inner
+         :- Sort [customer_id#283L ASC NULLS FIRST], false, 0
+         :  +- Exchange hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1490]
+         :     +- Project [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+         :        +- BroadcastHashJoin [page_id#284L], [page_id#304L], Inner, BuildRight, false
+         :           :- Project [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, device#287, country#288, revenue#289, lower(regexp_extract(page_url#286, utm_campaign=([^&]+), 1)) AS campaign#321, dt#291]
+         :           :  +- Filter (((isnotnull(is_bot#290) AND NOT is_bot#290) AND isnotnull(page_id#284L)) AND isnotnull(customer_id#283L))
+         :           :     +- FileScan parquet [event_id#280L,event_ts#281,session_id#282L,customer_id#283L,page_id#284L,event_type#285,page_url#286,device#287,country#288,revenue#289,is_bot#290,dt#291] Batched: true, DataFilters: [isnotnull(is_bot#290), NOT is_bot#290, isnotnull(page_id#284L), isnotnull(customer_id#283L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026..., PartitionFilters: [], PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)], ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,eve...
+         :           +- BroadcastExchange HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1485]
+         :              +- Filter isnotnull(page_id#304L)
+         :                 +- FileScan parquet [page_id#304L,page_type#305,funnel_step#306] Batched: true, DataFilters: [isnotnull(page_id#304L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages], PartitionFilters: [], PushedFilters: [IsNotNull(page_id)], ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+         +- Sort [customer_id#310L ASC NULLS FIRST], false, 0
+            +- Exchange hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1491]
+               +- Project [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+                  +- Filter ((isnotnull(is_deleted#314) AND NOT is_deleted#314) AND isnotnull(customer_id#310L))
+                     +- FileScan parquet [customer_id#310L,segment#311,loyalty_tier#312,home_country#313,is_deleted#314] Batched: true, DataFilters: [isnotnull(is_deleted#314), NOT is_deleted#314, isnotnull(customer_id#310L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers], PartitionFilters: [], PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)], ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   ,None)
+   (3) Scan parquet 
+   Output [12]: [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, page_url#286, device#287, country#288, revenue#289, is_bot#290, dt#291]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026-12-08]
+   PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+   ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+   (7) Scan parquet 
+   Output [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages]
+   PushedFilters: [IsNotNull(page_id)]
+   ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+   (10) BroadcastExchange
+   Input [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1539]
+   (14) Exchange
+   Input [13]: [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+   Arguments: hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1627]
+   (17) Scan parquet 
+   Output [5]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313, is_deleted#314]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers]
+   PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+   ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   (21) Exchange
+   Input [4]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+   Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1567]
+   (29) BroadcastExchange
+   Input [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1485]
+   (32) Exchange
+   Input [13]: [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+   Arguments: hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1490]
+   (36) Exchange
+   Input [4]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+   Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1491]
+   (41) TableCacheQueryStage
+   Output: []
+   Arguments: 0
+   (42) HashAggregate [codegen id : 1]
+   Input: []
+   Keys: []
+   Functions [1]: [partial_count(1)]
+   Aggregate Attributes [1]: [count#710L]
+   Results [1]: [count#711L]
+   (43) Exchange
+   Input [1]: [count#711L]
+   Arguments: SinglePartition, ENSURE_REQUIREMENTS, [plan_id=1699]
+   (45) HashAggregate [codegen id : 2]
+   Input [1]: [count#711L]
+   Keys: []
+   Functions [1]: [count(1)]
+   Aggregate Attributes [1]: [count(1)#467L]
+   Results [1]: [count(1)#467L AS count#468L]
+   (46) HashAggregate
+   Input: []
+   Keys: []
+   Functions [1]: [partial_count(1)]
+   Aggregate Attributes [1]: [count#710L]
+   Results [1]: [count#711L]
+   (47) Exchange
+   Input [1]: [count#711L]
+   Arguments: SinglePartition, ENSURE_REQUIREMENTS, [plan_id=1507]
+   (48) HashAggregate
+   Input [1]: [count#711L]
+   Keys: []
+   Functions [1]: [count(1)]
+   Aggregate Attributes [1]: [count(1)#467L]
+   Results [1]: [count(1)#467L AS count#468L]
+
+=== plan of execution 8 (B2: write events_enriched)
+== Physical Plan ==
+AdaptiveSparkPlan (48)
++- == Final Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (44)
+   +- WriteFiles (43)
+      +- * Sort (42)
+         +- TableCacheQueryStage (41), Statistics(sizeInBytes=615.3 MiB, rowCount=5.41E+6)
+            +- InMemoryTableScan (1)
+                  +- InMemoryRelation (2)
+                        +- AdaptiveSparkPlan (40)
+                        +- == Final Plan ==
+                           * Project (25)
+                           +- * SortMergeJoin Inner (24)
+                              :- * Sort (16)
+                              :  +- ShuffleQueryStage (15), Statistics(sizeInBytes=791.9 MiB, rowCount=5.58E+6)
+                              :     +- Exchange (14)
+                              :        +- * Project (13)
+                              :           +- * BroadcastHashJoin Inner BuildRight (12)
+                              :              :- * Project (6)
+                              :              :  +- * Filter (5)
+                              :              :     +- * ColumnarToRow (4)
+                              :              :        +- Scan parquet  (3)
+                              :              +- BroadcastQueryStage (11), Statistics(sizeInBytes=4.4 MiB, rowCount=4.63E+4)
+                              :                 +- BroadcastExchange (10)
+                              :                    +- * Filter (9)
+                              :                       +- * ColumnarToRow (8)
+                              :                          +- Scan parquet  (7)
+                              +- * Sort (23)
+                                 +- ShuffleQueryStage (22), Statistics(sizeInBytes=17.8 MiB, rowCount=2.91E+5)
+                                    +- Exchange (21)
+                                       +- * Project (20)
+                                          +- * Filter (19)
+                                             +- * ColumnarToRow (18)
+                                                +- Scan parquet  (17)
+                        +- == Initial Plan ==
+                           Project (39)
+                           +- SortMergeJoin Inner (38)
+                              :- Sort (33)
+                              :  +- Exchange (32)
+                              :     +- Project (31)
+                              :        +- BroadcastHashJoin Inner BuildRight (30)
+                              :           :- Project (27)
+                              :           :  +- Filter (26)
+                              :           :     +- Scan parquet  (3)
+                              :           +- BroadcastExchange (29)
+                              :              +- Filter (28)
+                              :                 +- Scan parquet  (7)
+                              +- Sort (37)
+                                 +- Exchange (36)
+                                    +- Project (35)
+                                       +- Filter (34)
+                                          +- Scan parquet  (17)
++- == Initial Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (47)
+   +- WriteFiles (46)
+      +- Sort (45)
+         +- InMemoryTableScan (1)
+               +- InMemoryRelation (2)
+                     +- AdaptiveSparkPlan (40)
+                     +- == Final Plan ==
+                        * Project (25)
+                        +- * SortMergeJoin Inner (24)
+                           :- * Sort (16)
+                           :  +- ShuffleQueryStage (15), Statistics(sizeInBytes=791.9 MiB, rowCount=5.58E+6)
+                           :     +- Exchange (14)
+                           :        +- * Project (13)
+                           :           +- * BroadcastHashJoin Inner BuildRight (12)
+                           :              :- * Project (6)
+                           :              :  +- * Filter (5)
+                           :              :     +- * ColumnarToRow (4)
+                           :              :        +- Scan parquet  (3)
+                           :              +- BroadcastQueryStage (11), Statistics(sizeInBytes=4.4 MiB, rowCount=4.63E+4)
+                           :                 +- BroadcastExchange (10)
+                           :                    +- * Filter (9)
+                           :                       +- * ColumnarToRow (8)
+                           :                          +- Scan parquet  (7)
+                           +- * Sort (23)
+                              +- ShuffleQueryStage (22), Statistics(sizeInBytes=17.8 MiB, rowCount=2.91E+5)
+                                 +- Exchange (21)
+                                    +- * Project (20)
+                                       +- * Filter (19)
+                                          +- * ColumnarToRow (18)
+                                             +- Scan parquet  (17)
+                     +- == Initial Plan ==
+                        Project (39)
+                        +- SortMergeJoin Inner (38)
+                           :- Sort (33)
+                           :  +- Exchange (32)
+                           :     +- Project (31)
+                           :        +- BroadcastHashJoin Inner BuildRight (30)
+                           :           :- Project (27)
+                           :           :  +- Filter (26)
+                           :           :     +- Scan parquet  (3)
+                           :           +- BroadcastExchange (29)
+                           :              +- Filter (28)
+                           :                 +- Scan parquet  (7)
+                           +- Sort (37)
+                              +- Exchange (36)
+                                 +- Project (35)
+                                    +- Filter (34)
+                                       +- Scan parquet  (17)
+   (1) InMemoryTableScan
+   Output [16]: [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+   Arguments: [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+   (2) InMemoryRelation
+   Arguments: [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313], CachedRDDBuilder(org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer@323b3892,StorageLevel(disk, memory, deserialized, 1 replicas),AdaptiveSparkPlan isFinalPlan=true
+   +- == Final Plan ==
+      *(6) Project [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+      +- *(6) SortMergeJoin [customer_id#283L], [customer_id#310L], Inner
+         :- *(4) Sort [customer_id#283L ASC NULLS FIRST], false, 0
+         :  +- ShuffleQueryStage 2
+         :     +- Exchange hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1627]
+         :        +- *(3) Project [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+         :           +- *(3) BroadcastHashJoin [page_id#284L], [page_id#304L], Inner, BuildRight, false
+         :              :- *(3) Project [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, device#287, country#288, revenue#289, lower(regexp_extract(page_url#286, utm_campaign=([^&]+), 1)) AS campaign#321, dt#291]
+         :              :  +- *(3) Filter (((isnotnull(is_bot#290) AND NOT is_bot#290) AND isnotnull(page_id#284L)) AND isnotnull(customer_id#283L))
+         :              :     +- *(3) ColumnarToRow
+         :              :        +- FileScan parquet [event_id#280L,event_ts#281,session_id#282L,customer_id#283L,page_id#284L,event_type#285,page_url#286,device#287,country#288,revenue#289,is_bot#290,dt#291] Batched: true, DataFilters: [isnotnull(is_bot#290), NOT is_bot#290, isnotnull(page_id#284L), isnotnull(customer_id#283L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026..., PartitionFilters: [], PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)], ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,eve...
+         :              +- BroadcastQueryStage 0
+         :                 +- BroadcastExchange HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1539]
+         :                    +- *(1) Filter isnotnull(page_id#304L)
+         :                       +- *(1) ColumnarToRow
+         :                          +- FileScan parquet [page_id#304L,page_type#305,funnel_step#306] Batched: true, DataFilters: [isnotnull(page_id#304L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages], PartitionFilters: [], PushedFilters: [IsNotNull(page_id)], ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+         +- *(5) Sort [customer_id#310L ASC NULLS FIRST], false, 0
+            +- ShuffleQueryStage 1
+               +- Exchange hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1567]
+                  +- *(2) Project [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+                     +- *(2) Filter ((isnotnull(is_deleted#314) AND NOT is_deleted#314) AND isnotnull(customer_id#310L))
+                        +- *(2) ColumnarToRow
+                           +- FileScan parquet [customer_id#310L,segment#311,loyalty_tier#312,home_country#313,is_deleted#314] Batched: true, DataFilters: [isnotnull(is_deleted#314), NOT is_deleted#314, isnotnull(customer_id#310L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers], PartitionFilters: [], PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)], ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   +- == Initial Plan ==
+      Project [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+      +- SortMergeJoin [customer_id#283L], [customer_id#310L], Inner
+         :- Sort [customer_id#283L ASC NULLS FIRST], false, 0
+         :  +- Exchange hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1490]
+         :     +- Project [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+         :        +- BroadcastHashJoin [page_id#284L], [page_id#304L], Inner, BuildRight, false
+         :           :- Project [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, device#287, country#288, revenue#289, lower(regexp_extract(page_url#286, utm_campaign=([^&]+), 1)) AS campaign#321, dt#291]
+         :           :  +- Filter (((isnotnull(is_bot#290) AND NOT is_bot#290) AND isnotnull(page_id#284L)) AND isnotnull(customer_id#283L))
+         :           :     +- FileScan parquet [event_id#280L,event_ts#281,session_id#282L,customer_id#283L,page_id#284L,event_type#285,page_url#286,device#287,country#288,revenue#289,is_bot#290,dt#291] Batched: true, DataFilters: [isnotnull(is_bot#290), NOT is_bot#290, isnotnull(page_id#284L), isnotnull(customer_id#283L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026..., PartitionFilters: [], PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)], ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,eve...
+         :           +- BroadcastExchange HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1485]
+         :              +- Filter isnotnull(page_id#304L)
+         :                 +- FileScan parquet [page_id#304L,page_type#305,funnel_step#306] Batched: true, DataFilters: [isnotnull(page_id#304L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages], PartitionFilters: [], PushedFilters: [IsNotNull(page_id)], ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+         +- Sort [customer_id#310L ASC NULLS FIRST], false, 0
+            +- Exchange hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1491]
+               +- Project [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+                  +- Filter ((isnotnull(is_deleted#314) AND NOT is_deleted#314) AND isnotnull(customer_id#310L))
+                     +- FileScan parquet [customer_id#310L,segment#311,loyalty_tier#312,home_country#313,is_deleted#314] Batched: true, DataFilters: [isnotnull(is_deleted#314), NOT is_deleted#314, isnotnull(customer_id#310L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers], PartitionFilters: [], PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)], ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   ,None)
+   (3) Scan parquet 
+   Output [12]: [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, page_url#286, device#287, country#288, revenue#289, is_bot#290, dt#291]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026-12-08]
+   PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+   ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+   (7) Scan parquet 
+   Output [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages]
+   PushedFilters: [IsNotNull(page_id)]
+   ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+   (10) BroadcastExchange
+   Input [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1539]
+   (14) Exchange
+   Input [13]: [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+   Arguments: hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1627]
+   (17) Scan parquet 
+   Output [5]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313, is_deleted#314]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers]
+   PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+   ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   (21) Exchange
+   Input [4]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+   Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1567]
+   (29) BroadcastExchange
+   Input [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1485]
+   (32) Exchange
+   Input [13]: [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+   Arguments: hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1490]
+   (36) Exchange
+   Input [4]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+   Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1491]
+   (41) TableCacheQueryStage
+   Output [16]: [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+   Arguments: 0
+
+=== plan of execution 10 (B4: customer_daily_activity)
+== Physical Plan ==
+AdaptiveSparkPlan (52)
++- == Final Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (46)
+   +- WriteFiles (45)
+      +- * Sort (44)
+         +- * HashAggregate (43)
+            +- * HashAggregate (42)
+               +- TableCacheQueryStage (41), Statistics(sizeInBytes=615.3 MiB, rowCount=5.41E+6)
+                  +- InMemoryTableScan (1)
+                        +- InMemoryRelation (2)
+                              +- AdaptiveSparkPlan (40)
+                              +- == Final Plan ==
+                                 * Project (25)
+                                 +- * SortMergeJoin Inner (24)
+                                    :- * Sort (16)
+                                    :  +- ShuffleQueryStage (15), Statistics(sizeInBytes=791.9 MiB, rowCount=5.58E+6)
+                                    :     +- Exchange (14)
+                                    :        +- * Project (13)
+                                    :           +- * BroadcastHashJoin Inner BuildRight (12)
+                                    :              :- * Project (6)
+                                    :              :  +- * Filter (5)
+                                    :              :     +- * ColumnarToRow (4)
+                                    :              :        +- Scan parquet  (3)
+                                    :              +- BroadcastQueryStage (11), Statistics(sizeInBytes=4.4 MiB, rowCount=4.63E+4)
+                                    :                 +- BroadcastExchange (10)
+                                    :                    +- * Filter (9)
+                                    :                       +- * ColumnarToRow (8)
+                                    :                          +- Scan parquet  (7)
+                                    +- * Sort (23)
+                                       +- ShuffleQueryStage (22), Statistics(sizeInBytes=17.8 MiB, rowCount=2.91E+5)
+                                          +- Exchange (21)
+                                             +- * Project (20)
+                                                +- * Filter (19)
+                                                   +- * ColumnarToRow (18)
+                                                      +- Scan parquet  (17)
+                              +- == Initial Plan ==
+                                 Project (39)
+                                 +- SortMergeJoin Inner (38)
+                                    :- Sort (33)
+                                    :  +- Exchange (32)
+                                    :     +- Project (31)
+                                    :        +- BroadcastHashJoin Inner BuildRight (30)
+                                    :           :- Project (27)
+                                    :           :  +- Filter (26)
+                                    :           :     +- Scan parquet  (3)
+                                    :           +- BroadcastExchange (29)
+                                    :              +- Filter (28)
+                                    :                 +- Scan parquet  (7)
+                                    +- Sort (37)
+                                       +- Exchange (36)
+                                          +- Project (35)
+                                             +- Filter (34)
+                                                +- Scan parquet  (17)
++- == Initial Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (51)
+   +- WriteFiles (50)
+      +- Sort (49)
+         +- HashAggregate (48)
+            +- HashAggregate (47)
+               +- InMemoryTableScan (1)
+                     +- InMemoryRelation (2)
+                           +- AdaptiveSparkPlan (40)
+                           +- == Final Plan ==
+                              * Project (25)
+                              +- * SortMergeJoin Inner (24)
+                                 :- * Sort (16)
+                                 :  +- ShuffleQueryStage (15), Statistics(sizeInBytes=791.9 MiB, rowCount=5.58E+6)
+                                 :     +- Exchange (14)
+                                 :        +- * Project (13)
+                                 :           +- * BroadcastHashJoin Inner BuildRight (12)
+                                 :              :- * Project (6)
+                                 :              :  +- * Filter (5)
+                                 :              :     +- * ColumnarToRow (4)
+                                 :              :        +- Scan parquet  (3)
+                                 :              +- BroadcastQueryStage (11), Statistics(sizeInBytes=4.4 MiB, rowCount=4.63E+4)
+                                 :                 +- BroadcastExchange (10)
+                                 :                    +- * Filter (9)
+                                 :                       +- * ColumnarToRow (8)
+                                 :                          +- Scan parquet  (7)
+                                 +- * Sort (23)
+                                    +- ShuffleQueryStage (22), Statistics(sizeInBytes=17.8 MiB, rowCount=2.91E+5)
+                                       +- Exchange (21)
+                                          +- * Project (20)
+                                             +- * Filter (19)
+                                                +- * ColumnarToRow (18)
+                                                   +- Scan parquet  (17)
+                           +- == Initial Plan ==
+                              Project (39)
+                              +- SortMergeJoin Inner (38)
+                                 :- Sort (33)
+                                 :  +- Exchange (32)
+                                 :     +- Project (31)
+                                 :        +- BroadcastHashJoin Inner BuildRight (30)
+                                 :           :- Project (27)
+                                 :           :  +- Filter (26)
+                                 :           :     +- Scan parquet  (3)
+                                 :           +- BroadcastExchange (29)
+                                 :              +- Filter (28)
+                                 :                 +- Scan parquet  (7)
+                                 +- Sort (37)
+                                    +- Exchange (36)
+                                       +- Project (35)
+                                          +- Filter (34)
+                                             +- Scan parquet  (17)
+   (1) InMemoryTableScan
+   Output [4]: [customer_id#283L, event_ts#281, revenue#289, dt#291]
+   Arguments: [customer_id#283L, event_ts#281, revenue#289, dt#291]
+   (2) InMemoryRelation
+   Arguments: [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313], CachedRDDBuilder(org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer@323b3892,StorageLevel(disk, memory, deserialized, 1 replicas),AdaptiveSparkPlan isFinalPlan=true
+   +- == Final Plan ==
+      *(6) Project [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+      +- *(6) SortMergeJoin [customer_id#283L], [customer_id#310L], Inner
+         :- *(4) Sort [customer_id#283L ASC NULLS FIRST], false, 0
+         :  +- ShuffleQueryStage 2
+         :     +- Exchange hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1627]
+         :        +- *(3) Project [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+         :           +- *(3) BroadcastHashJoin [page_id#284L], [page_id#304L], Inner, BuildRight, false
+         :              :- *(3) Project [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, device#287, country#288, revenue#289, lower(regexp_extract(page_url#286, utm_campaign=([^&]+), 1)) AS campaign#321, dt#291]
+         :              :  +- *(3) Filter (((isnotnull(is_bot#290) AND NOT is_bot#290) AND isnotnull(page_id#284L)) AND isnotnull(customer_id#283L))
+         :              :     +- *(3) ColumnarToRow
+         :              :        +- FileScan parquet [event_id#280L,event_ts#281,session_id#282L,customer_id#283L,page_id#284L,event_type#285,page_url#286,device#287,country#288,revenue#289,is_bot#290,dt#291] Batched: true, DataFilters: [isnotnull(is_bot#290), NOT is_bot#290, isnotnull(page_id#284L), isnotnull(customer_id#283L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026..., PartitionFilters: [], PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)], ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,eve...
+         :              +- BroadcastQueryStage 0
+         :                 +- BroadcastExchange HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1539]
+         :                    +- *(1) Filter isnotnull(page_id#304L)
+         :                       +- *(1) ColumnarToRow
+         :                          +- FileScan parquet [page_id#304L,page_type#305,funnel_step#306] Batched: true, DataFilters: [isnotnull(page_id#304L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages], PartitionFilters: [], PushedFilters: [IsNotNull(page_id)], ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+         +- *(5) Sort [customer_id#310L ASC NULLS FIRST], false, 0
+            +- ShuffleQueryStage 1
+               +- Exchange hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1567]
+                  +- *(2) Project [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+                     +- *(2) Filter ((isnotnull(is_deleted#314) AND NOT is_deleted#314) AND isnotnull(customer_id#310L))
+                        +- *(2) ColumnarToRow
+                           +- FileScan parquet [customer_id#310L,segment#311,loyalty_tier#312,home_country#313,is_deleted#314] Batched: true, DataFilters: [isnotnull(is_deleted#314), NOT is_deleted#314, isnotnull(customer_id#310L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers], PartitionFilters: [], PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)], ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   +- == Initial Plan ==
+      Project [customer_id#283L, page_id#284L, event_id#280L, event_ts#281, session_id#282L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306, segment#311, loyalty_tier#312, home_country#313]
+      +- SortMergeJoin [customer_id#283L], [customer_id#310L], Inner
+         :- Sort [customer_id#283L ASC NULLS FIRST], false, 0
+         :  +- Exchange hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1490]
+         :     +- Project [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+         :        +- BroadcastHashJoin [page_id#284L], [page_id#304L], Inner, BuildRight, false
+         :           :- Project [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, device#287, country#288, revenue#289, lower(regexp_extract(page_url#286, utm_campaign=([^&]+), 1)) AS campaign#321, dt#291]
+         :           :  +- Filter (((isnotnull(is_bot#290) AND NOT is_bot#290) AND isnotnull(page_id#284L)) AND isnotnull(customer_id#283L))
+         :           :     +- FileScan parquet [event_id#280L,event_ts#281,session_id#282L,customer_id#283L,page_id#284L,event_type#285,page_url#286,device#287,country#288,revenue#289,is_bot#290,dt#291] Batched: true, DataFilters: [isnotnull(is_bot#290), NOT is_bot#290, isnotnull(page_id#284L), isnotnull(customer_id#283L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026..., PartitionFilters: [], PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)], ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,eve...
+         :           +- BroadcastExchange HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1485]
+         :              +- Filter isnotnull(page_id#304L)
+         :                 +- FileScan parquet [page_id#304L,page_type#305,funnel_step#306] Batched: true, DataFilters: [isnotnull(page_id#304L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages], PartitionFilters: [], PushedFilters: [IsNotNull(page_id)], ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+         +- Sort [customer_id#310L ASC NULLS FIRST], false, 0
+            +- Exchange hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1491]
+               +- Project [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+                  +- Filter ((isnotnull(is_deleted#314) AND NOT is_deleted#314) AND isnotnull(customer_id#310L))
+                     +- FileScan parquet [customer_id#310L,segment#311,loyalty_tier#312,home_country#313,is_deleted#314] Batched: true, DataFilters: [isnotnull(is_deleted#314), NOT is_deleted#314, isnotnull(customer_id#310L)], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers], PartitionFilters: [], PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)], ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   ,None)
+   (3) Scan parquet 
+   Output [12]: [event_id#280L, event_ts#281, session_id#282L, customer_id#283L, page_id#284L, event_type#285, page_url#286, device#287, country#288, revenue#289, is_bot#290, dt#291]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/events/dt=2026-12-08]
+   PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+   ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+   (7) Scan parquet 
+   Output [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/pages]
+   PushedFilters: [IsNotNull(page_id)]
+   ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+   (10) BroadcastExchange
+   Input [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1539]
+   (14) Exchange
+   Input [13]: [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+   Arguments: hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1627]
+   (17) Scan parquet 
+   Output [5]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313, is_deleted#314]
+   Batched: true
+   Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/cache_reuse/in/customers]
+   PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+   ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+   (21) Exchange
+   Input [4]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+   Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1567]
+   (29) BroadcastExchange
+   Input [3]: [page_id#304L, page_type#305, funnel_step#306]
+   Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1485]
+   (32) Exchange
+   Input [13]: [page_id#284L, event_id#280L, event_ts#281, session_id#282L, customer_id#283L, event_type#285, device#287, country#288, revenue#289, campaign#321, dt#291, page_type#305, funnel_step#306]
+   Arguments: hashpartitioning(customer_id#283L, 24), ENSURE_REQUIREMENTS, [plan_id=1490]
+   (36) Exchange
+   Input [4]: [customer_id#310L, segment#311, loyalty_tier#312, home_country#313]
+   Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=1491]
+   (41) TableCacheQueryStage
+   Output [4]: [customer_id#283L, event_ts#281, revenue#289, dt#291]
+   Arguments: 0
+   (42) HashAggregate [codegen id : 1]
+   Input [4]: [customer_id#283L, event_ts#281, revenue#289, dt#291]
+   Keys [2]: [dt#291, customer_id#283L]
+   Functions [4]: [partial_count(1), partial_sum(revenue#289), partial_min(event_ts#281), partial_max(event_ts#281)]
+   Aggregate Attributes [4]: [count#1925L, sum#1926, min#1927, max#1928]
+   Results [6]: [dt#291, customer_id#283L, count#1929L, sum#1930, min#1931, max#1932]
+   (43) HashAggregate [codegen id : 1]
+   Input [6]: [dt#291, customer_id#283L, count#1929L, sum#1930, min#1931, max#1932]
+   Keys [2]: [dt#291, customer_id#283L]
+   Functions [4]: [count(1), sum(revenue#289), min(event_ts#281), max(event_ts#281)]
+   Aggregate Attributes [4]: [count(1)#1665L, sum(revenue#289)#1667, min(event_ts#281)#1669, max(event_ts#281)#1671]
+   Results [6]: [dt#291, customer_id#283L, count(1)#1665L AS events#1666L, sum(revenue#289)#1667 AS spend#1668, min(event_ts#281)#1669 AS first_seen#1670, max(event_ts#281)#1671 AS last_seen#1672]
+   (47) HashAggregate
+   Input [4]: [customer_id#283L, event_ts#281, revenue#289, dt#291]
+   Keys [2]: [dt#291, customer_id#283L]
+   Functions [4]: [partial_count(1), partial_sum(revenue#289), partial_min(event_ts#281), partial_max(event_ts#281)]
+   Aggregate Attributes [4]: [count#1925L, sum#1926, min#1927, max#1928]
+   Results [6]: [dt#291, customer_id#283L, count#1929L, sum#1930, min#1931, max#1932]
+   (48) HashAggregate
+   Input [6]: [dt#291, customer_id#283L, count#1929L, sum#1930, min#1931, max#1932]
+   Keys [2]: [dt#291, customer_id#283L]
+   Functions [4]: [count(1), sum(revenue#289), min(event_ts#281), max(event_ts#281)]
+   Aggregate Attributes [4]: [count(1)#1665L, sum(revenue#289)#1667, min(event_ts#281)#1669, max(event_ts#281)#1671]
+   Results [6]: [dt#291, customer_id#283L, count(1)#1665L AS events#1666L, sum(revenue#289)#1667 AS spend#1668, min(event_ts#281)#1669 AS first_seen#1670, max(event_ts#281)#1671 AS last_seen#1672]
+
+=== conf and rows
+  spark.sql.optimizer.canChangeCachedPlanOutputPartitioning = true
+  spark.sql.inMemoryColumnarStorage.batchSize = 10000
+  spark.sql.inMemoryColumnarStorage.compressed = true
+  rows of enriched = 5414000
+
+=== cached RDD blocks (block updates logged; every cached RDD holds the enriched rows)
+ rdd 125: 24 blocks, memory 268,433,912 B, disk 160,956,801 B (79.3 B per row), levels (disk, memory, deserialized) [(False, True, True), (True, False, False)]
+ rdd 183: 24 blocks, memory 175,670,713 B, disk 0 B (32.4 B per row), levels (disk, memory, deserialized) [(False, True, False)]
+ rdd 220: 4 blocks, memory 268,395,544 B, disk 0 B (49.6 B per row), levels (disk, memory, deserialized) [(False, True, True)]
+ rdd 243: 4 blocks, memory 268,395,544 B, disk 0 B (49.6 B per row), levels (disk, memory, deserialized) [(False, True, True)]
+ rdd 266: 4 blocks, memory 268,395,544 B, disk 0 B (49.6 B per row), levels (disk, memory, deserialized) [(False, True, True)]
+ rdd 290: 2 blocks, memory 268,395,120 B, disk 0 B (49.6 B per row), levels (disk, memory, deserialized) [(False, True, True)]
+ unpersisted rdds: [125, 125, 183, 183, 220, 220, 243, 243, 266, 266, 290]
+
+=== cache reads: input records (CachedBatches) and bytes per stage reading the cache
+  stage 49: 24 tasks, input 268,433,912 B in 553 records
+  stage 56: 24 tasks, input 268,433,912 B in 553 records
+  stage 59: 24 tasks, input 268,433,912 B in 553 records
+  stage 66: 24 tasks, input 268,433,912 B in 553 records
+  stage 81: 24 tasks, input 175,670,713 B in 553 records
+  stage 98: 4 tasks, input 268,395,544 B in 543 records
+  stage 101: 4 tasks, input 268,395,544 B in 543 records
+  stage 106: 4 tasks, input 268,395,544 B in 543 records
+  stage 109: 4 tasks, input 268,395,544 B in 543 records
+  stage 114: 4 tasks, input 268,395,544 B in 543 records
+  stage 117: 4 tasks, input 268,395,544 B in 543 records
+  stage 122: 2 tasks, input 268,395,120 B in 543 records
+
+=== SQL metrics of InMemoryTableScan and the cached plan, per execution
+  #2193 exec 7 HashAggregate / number of output rows = 0
+  #2221 exec 7 HashAggregate / number of output rows = 0
+  #2227 exec 7 InMemoryTableScan / number of output rows = 5,414,000
+  #2228 exec 7 SortMergeJoin / number of output rows = 0
+  #2255 exec 7 BroadcastHashJoin / number of output rows = 0
+  #2256 exec 7 Filter / number of output rows = 0
+  #2257 exec 7 Scan parquet  / number of output rows = 6,000,000
+  #2259 exec 7 Scan parquet  / number of files read = 8
+  #2265 exec 7 BroadcastExchange / number of output rows = 0
+  #2269 exec 7 Filter / number of output rows = 0
+  #2270 exec 7 Scan parquet  / number of output rows = 46,261
+  #2272 exec 7 Scan parquet  / number of files read = 1
+  #2300 exec 7 Filter / number of output rows = 0
+  #2301 exec 7 Scan parquet  / number of output rows = 300,000
+  #2303 exec 7 Scan parquet  / number of files read = 2
+  #2306 exec 7 HashAggregate / number of output rows = 0
+  #2334 exec 7 HashAggregate / number of output rows = 0
+  #2341 exec 7 BroadcastExchange / number of output rows = 46,261
+  #2346 exec 7 Filter / number of output rows = 46,261
+  #2347 exec 7 ColumnarToRow / number of output rows = 46,261
+  #2372 exec 7 Filter / number of output rows = 291,039
+  #2373 exec 7 ColumnarToRow / number of output rows = 300,000
+  #2468 exec 7 BroadcastHashJoin / number of output rows = 5,580,357
+  #2469 exec 7 Filter / number of output rows = 5,580,357
+  #2470 exec 7 ColumnarToRow / number of output rows = 6,000,000
+  #2508 exec 7 SortMergeJoin / number of output rows = 5,414,000
+  #2553 exec 7 HashAggregate / number of output rows = 0
+  #2582 exec 7 HashAggregate / number of output rows = 24
+  #2624 exec 7 HashAggregate / number of output rows = 1
+  #2667 exec 8 Execute InsertIntoHadoopFsRelationCommand / number of output rows = 0
+  #2674 exec 8 InMemoryTableScan / number of output rows = 5,414,000
+  #2680 exec 8 Execute InsertIntoHadoopFsRelationCommand / number of output rows = 5,414,000
+  #2725 exec 9 Execute InsertIntoHadoopFsRelationCommand / number of output rows = 0
+  #2732 exec 9 HashAggregate / number of output rows = 0
+  #2760 exec 9 HashAggregate / number of output rows = 0
+  #2766 exec 9 InMemoryTableScan / number of output rows = 5,414,000
+  #2770 exec 9 HashAggregate / number of output rows = 0
+  #2798 exec 9 HashAggregate / number of output rows = 0
+  #2806 exec 9 Execute InsertIntoHadoopFsRelationCommand / number of output rows = 0
+  #2813 exec 9 HashAggregate / number of output rows = 0
+  #2842 exec 9 HashAggregate / number of output rows = 51,840
+  #2885 exec 9 Execute InsertIntoHadoopFsRelationCommand / number of output rows = 2,160
+  #2893 exec 9 HashAggregate / number of output rows = 2,160
+  #2939 exec 10 Execute InsertIntoHadoopFsRelationCommand / number of output rows = 0
+  #2946 exec 10 HashAggregate / number of output rows = 0
+  #2952 exec 10 HashAggregate / number of output rows = 0
+  #2958 exec 10 InMemoryTableScan / number of output rows = 5,414,000
+  #2962 exec 10 HashAggregate / number of output rows = 0
+  #2968 exec 10 HashAggregate / number of output rows = 0
+  #2976 exec 10 Execute InsertIntoHadoopFsRelationCommand / number of output rows = 291,039
+  #2984 exec 10 HashAggregate / number of output rows = 291,039
+  #2990 exec 10 HashAggregate / number of output rows = 291,039
+  #3278 exec 11 InMemoryTableScan / number of output rows = 5,414,000
+  #4299 exec 13 InMemoryTableScan / number of output rows = 5,414,000
+  #4491 exec 14 InMemoryTableScan / number of output rows = 5,414,000
+  #4679 exec 16 InMemoryTableScan / number of output rows = 5,414,000
+  #4871 exec 17 InMemoryTableScan / number of output rows = 5,414,000
+  #5059 exec 19 InMemoryTableScan / number of output rows = 5,414,000
+  #5251 exec 20 InMemoryTableScan / number of output rows = 5,414,000
+  #5439 exec 22 InMemoryTableScan / number of output rows = 5,414,000
+
+=== D: the cost of a cache (executor run time summed over a job's tasks that ran, in ms; per row in ns)
+  job 55 (D1 round 0: cache + count): stages [97], 4 tasks, run 29,222 ms, cpu 24,826 ms, input 122,737,844 B / 5,414,000 records
+  job 56 (D1 round 0: cache + count): stages [98], 4 tasks, run 22 ms, cpu 20 ms, input 268,395,544 B / 543 records
+  job 57 (D1 round 0: cache + count): stages [100], 1 tasks, run 1 ms, cpu 2 ms, input 0 B / 0 records
+  job 58 (D2 round 0: noop write from the cache): stages [101], 4 tasks, run 2,332 ms, cpu 2,022 ms, input 268,395,544 B / 543 records
+  job 59 (D3 round 0: noop write from Parquet): stages [102], 1 tasks, run 2 ms, cpu 1 ms, input 0 B / 0 records
+  job 60 (D3 round 0: noop write from Parquet): stages [103], 4 tasks, run 4,777 ms, cpu 3,162 ms, input 122,737,844 B / 5,414,000 records
+  job 61 (D3 round 0: noop write from Parquet): stages [104], 1 tasks, run 2 ms, cpu 1 ms, input 0 B / 0 records
+  job 62 (D1 round 1: cache + count): stages [105], 4 tasks, run 28,503 ms, cpu 24,050 ms, input 122,737,844 B / 5,414,000 records
+  job 63 (D1 round 1: cache + count): stages [106], 4 tasks, run 19 ms, cpu 19 ms, input 268,395,544 B / 543 records
+  job 64 (D1 round 1: cache + count): stages [108], 1 tasks, run 1 ms, cpu 1 ms, input 0 B / 0 records
+  job 65 (D2 round 1: noop write from the cache): stages [109], 4 tasks, run 1,003 ms, cpu 943 ms, input 268,395,544 B / 543 records
+  job 66 (D3 round 1: noop write from Parquet): stages [110], 1 tasks, run 2 ms, cpu 1 ms, input 0 B / 0 records
+  job 67 (D3 round 1: noop write from Parquet): stages [111], 4 tasks, run 3,185 ms, cpu 2,423 ms, input 122,737,844 B / 5,414,000 records
+  job 68 (D3 round 1: noop write from Parquet): stages [112], 1 tasks, run 1 ms, cpu 1 ms, input 0 B / 0 records
+  job 69 (D1 round 2: cache + count): stages [113], 4 tasks, run 27,291 ms, cpu 23,841 ms, input 122,737,844 B / 5,414,000 records
+  job 70 (D1 round 2: cache + count): stages [114], 4 tasks, run 24 ms, cpu 21 ms, input 268,395,544 B / 543 records
+  job 71 (D1 round 2: cache + count): stages [116], 1 tasks, run 0 ms, cpu 1 ms, input 0 B / 0 records
+  job 72 (D2 round 2: noop write from the cache): stages [117], 4 tasks, run 1,073 ms, cpu 1,003 ms, input 268,395,544 B / 543 records
+  job 73 (D3 round 2: noop write from Parquet): stages [118], 1 tasks, run 2 ms, cpu 1 ms, input 0 B / 0 records
+  job 74 (D3 round 2: noop write from Parquet): stages [119], 4 tasks, run 3,438 ms, cpu 2,453 ms, input 122,737,844 B / 5,414,000 records
+  job 75 (D3 round 2: noop write from Parquet): stages [120], 1 tasks, run 1 ms, cpu 1 ms, input 0 B / 0 records
+  job 76 (D4: cache in 2 blocks + count): stages [121], 2 tasks, run 24,879 ms, cpu 23,592 ms, input 122,737,844 B / 5,414,000 records
+  job 77 (D4: cache in 2 blocks + count): stages [122], 2 tasks, run 15 ms, cpu 16 ms, input 268,395,120 B / 543 records
+  job 78 (D4: cache in 2 blocks + count): stages [124], 1 tasks, run 1 ms, cpu 1 ms, input 0 B / 0 records
+  D1: [29245, 28523, 27315] ms per round -> median 5268 ns per row
+  D2: [2332, 1003, 1073] ms per round -> median 198 ns per row
+  D3: [4781, 3188, 3441] ms per round -> median 636 ns per row
+  D4: [24895] ms per round -> median 4598 ns per row
+  building the cache: D1 - D3 = 4633 ns per row; reading every column back: D2 = 198 ns per row (Parquet scan D3: 636 ns per row)

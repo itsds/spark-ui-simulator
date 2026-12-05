@@ -477,6 +477,16 @@ def unsafe_row_bytes(attrs: Iterable[Attr]) -> int:
     return size
 
 
+_STATS_BYTES = {"bigint": 8, "double": 8, "timestamp": 8, "int": 4, "date": 4, "float": 4, "smallint": 2,
+                "tinyint": 1, "boolean": 1}
+
+
+def cache_stats_bytes(attrs: Iterable[Attr]) -> float:
+    """The sizeInBytes a cached row adds to `InMemoryRelation`'s statistics: the `ColumnStats` of each column
+    (`LongColumnStats` 8 bytes, `IntColumnStats` 4, `StringColumnStats` 4 + the value's UTF-8 length, ...)."""
+    return float(sum(_STATS_BYTES[a.dtype] if a.dtype in _STATS_BYTES else 4 + a.avg_bytes for a in attrs))
+
+
 def sort_order(a: Attr) -> str:
     return f"{a} ASC NULLS FIRST"
 

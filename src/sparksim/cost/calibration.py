@@ -288,6 +288,36 @@ JVM_SIGTERM_EXIT_MS = (90, 240)
 LZ4_SHUFFLE_RATIO = 0.42  # compressed / UnsafeRow bytes for typical mixed-type rows
 SHUFFLE_BYTES_PER_EMPTY_BLOCK = 0
 
+# ============================================================================ cached DataFrames [ref]/[spark]
+
+# [spark] spark.sql.inMemoryColumnarStorage.batchSize: rows per CachedBatch (DefaultCachedBatchSerializer). A read
+# of the cache counts one input record per batch.
+CACHE_BATCH_ROWS = 10_000
+# [ref] Building a cache (df.cache(), then the first action): DefaultCachedBatchSerializer feeds every value into
+# its column's builder (ColumnStats, then the compression scheme picked per batch) and the MemoryStore keeps the
+# batches as deserialized values. Local Spark 3.5.9 (`reference/local/cache_reuse.txt`, the enrichment's 5.4 M
+# rows x 16 columns, 4 cores): cache + count 5,268 ns per row, the same plan written to `noop` 636 ns per row, so
+# 4,633 ns per row for the cache, ~290 ns per column value. CPU-bound (no I/O in it).
+CACHE_BUILD_NS_PER_VALUE = 290.0
+# [ref] Reading it back (InMemoryTableScan, row-based for a schema with strings: each batch's columns are decoded
+# into UnsafeRows): all 16 columns to a `noop` write, 198 ns per row, ~12.4 ns per value read.
+CACHE_READ_NS_PER_VALUE = 12.4
+# [ref] Bytes the MemoryStore holds for a cached partition / its sizeInBytes estimate (the ColumnStats sizes: 8 per
+# long, double and timestamp, 4 per int and date, 4 + length per string, 1 per boolean): 268,395,544 B for
+# 5,414,000 rows locally, 49.6 B per row against 119.2. The schemes (dictionary and run-length encoding of the
+# low-cardinality strings, LongDelta, IntDelta) depend on the data; the local customer ids were close together
+# after the join's sort, so this ratio is on the optimistic side for production keys (ADR-057).
+CACHE_COMPRESSED_SHARE = 0.416
+# [norm] A cached partition read from another executor (BlockManager.getRemoteValues): one request per block to the
+# block transfer service, then the bytes at the shuffle fetch rate and their deserialization.
+CACHE_REMOTE_FETCH_MS = 3.0
+# [ref] The cached plan's last map-stage job end → the build job's start: its final AQE update and the persisted
+# RDD's lineage, 35 ms locally (the outer replan after a query stage is AQE_REPLAN_MS).
+CACHE_BUILD_JOB_LAG_MS = (25, 70)
+# [ref] The action's SQLExecutionEnd → SparkListenerUnpersistRDD of `df.unpersist()` on the script's next line:
+# a few ms locally; the PySpark call through Py4J.
+UNPERSIST_AFTER_ACTION_MS = (4, 30)
+
 # ============================================================================ PySpark RDD API (Phase 2 tiny app)
 
 # Order of magnitude from ref08 job 0 (same API on the same Spark).

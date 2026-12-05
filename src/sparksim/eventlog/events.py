@@ -256,7 +256,8 @@ class SQLAdaptiveExecutionUpdate(Event):
 
 @dataclass
 class SQLAdaptiveSQLMetricUpdates(Event):
-    """*Unverified* (AQE adds metrics for nodes it creates; not seen in our reference logs)."""
+    """A cached plan's AQE (no plan updates of its own): the metrics of the nodes each round creates, in the
+    execution that builds the cache (local Spark 3.5.9, reference/local/cache_reuse.py)."""
 
     EVENT: ClassVar[str] = SQL_UI + "SparkListenerSQLAdaptiveSQLMetricUpdates"
     execution_id: int = jf("executionId", default=0)

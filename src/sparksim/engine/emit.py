@@ -16,11 +16,13 @@
 
 from __future__ import annotations
 
+import bisect
 import math
 
 from ..cost import calibration as cal
 from ..environment import environment_update
 from ..eventlog import (
+    AccumulatorDef,
     ApplicationEnd,
     ApplicationStart,
     BlockManagerAdded,
@@ -41,6 +43,7 @@ from ..eventlog import (
     LogStart,
     ResourceProfileAdded,
     SQLAdaptiveExecutionUpdate,
+    SQLAdaptiveSQLMetricUpdates,
     SQLExecutionEnd,
     SQLExecutionStart,
     StackTraceElement,
@@ -53,6 +56,7 @@ from ..eventlog import (
     TaskKilled,
     TaskResourceRequest,
     TaskStart,
+    UnpersistRDD,
 )
 from ..eventlog.events import Event
 from ..eventlog.ordering import java_properties, java_properties_order
@@ -85,6 +89,8 @@ def sample_executor_metrics(run: AppRun) -> None:
         gc_finished = 0.0
         stages_seen: set[int] = set()
         end = run.app_end if ex.exit_at is None else ex.exit_at
+        cached = run.storage_log.get(ex.id, [])  # (time, cached bytes in its MemoryStore from then on)
+        cached_t = [c[0] for c in cached]
         while t < end:
             while i < len(tasks) and tasks[i].launch <= t:
                 active.append(tasks[i])
@@ -98,14 +104,16 @@ def sample_executor_metrics(run: AppRun) -> None:
                     still.append(tk)
             active = still
             if active:
-                snap = _snapshot(ex, active, t, gc_finished, pause, len(stages_seen), rng)
+                k = bisect.bisect_right(cached_t, t)
+                snap = _snapshot(ex, active, t, gc_finished, pause, len(stages_seen), rng,
+                                 cached[k - 1][1] if k else 0)
                 for tk in active:
                     tk.exec_metrics = _peak(tk.exec_metrics, snap)
             t += interval
 
 
 def _snapshot(ex, active: list[TaskRecord], t: int, gc_finished: float, pause: float, stages: int,
-              rng) -> ExecutorMetrics:
+              rng, cached: int = 0) -> ExecutorMetrics:
     exec_mem = 0
     gc_running = 0.0
     fetching = 0
@@ -114,7 +122,8 @@ def _snapshot(ex, active: list[TaskRecord], t: int, gc_finished: float, pause: f
         exec_mem += int(tk.result.exec_memory * min(1.0, frac / 0.7))
         gc_running += tk.result.metrics.jvm_gc_time * frac
         fetching += tk.result.fetching
-    storage = 1_100_000 + min(stages, 40) * 38_000 + rng.randrange(60_000)
+    # broadcast blocks, plus the cached DataFrame blocks its MemoryStore holds
+    storage = 1_100_000 + min(stages, 40) * 38_000 + rng.randrange(60_000) + cached
     heap = (cal.JVM_BASE_HEAP + len(active) * cal.JVM_HEAP_PER_RUNNING_TASK * rng.uniform(0.5, 1.5)
             + exec_mem + storage + rng.uniform(0.0, 0.16) * ex.heap_bytes)
     gc_time = int(gc_finished + gc_running)
@@ -232,6 +241,10 @@ def build_events(run: AppRun) -> list[Event]:
             tl.add(t, _stages_removed(ledger, gone))
         elif kind in ("sql_start", "sql_update"):
             tl.add(t, _plan_event(ledger, kind, t, *obj))
+        elif kind == "sql_metric_update":
+            tl.add(t, _metric_update(ledger, *obj))
+        elif kind == "unpersist_rdd":
+            tl.add(t, UnpersistRDD(obj))
         elif kind == "driver_accum":
             exec_id, updates = obj
             tl.add(t, DriverAccumUpdates(exec_id, [[i, v] for i, v in updates]))
@@ -283,6 +296,15 @@ def _plan_event(ledger: DriverLedger, kind: str, t: int, qrec, text: str, info, 
         if kind == "sql_start":
             return SQLExecutionStart(qrec.execution_id, qrec.execution_id, qrec.description, details, text, info, t)
         return SQLAdaptiveExecutionUpdate(qrec.execution_id, text, info)
+    return make
+
+
+def _metric_update(ledger: DriverLedger, exec_id: int, metrics: list):
+    def make():
+        for m in metrics:
+            if m.accumulator_id not in ledger.defs:
+                ledger.define(AccumulatorDef(m.accumulator_id, m.name))
+        return SQLAdaptiveSQLMetricUpdates(exec_id, metrics)
     return make
 
 

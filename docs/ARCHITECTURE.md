@@ -258,6 +258,17 @@ puts in its reducers (`repartition(cols)`, shuffle origin `REPARTITION_BY_COL`; 
 and an HDFS create; `maxRecordsPerFile` splits a directory's rows into `.c000`, `.c001`, ...; the driver's job
 commit costs per file.
 
+A DataFrame is a plan: every action plans and runs its whole lineage again, as Spark does (Scenario 13).
+`DataFrame.cache()` registers a `sql.nodes.CachedRelation` with its own `AdaptiveExecution` (ADR-056, ADR-057).
+The first query that contains it runs that cached plan inside its own SQL execution (inner jobs,
+`SQLAdaptiveSQLMetricUpdates`), then a build job whose tasks (`CacheSink`) store their partition in their
+executor's MemoryStore (`CachedBlock`: bytes from the columns' stats sizes, batches of 10,000 rows). Later queries
+read it through `TableCacheQueryStage` / `InMemoryTableScan` (`CacheSource`: one task per block, `PROCESS_LOCAL`
+on the executor that holds it, through the TaskScheduler's executor-level locality). Cached bytes reduce the
+tasks' execution memory and show as storage memory in the executor metrics. A cache that would outgrow an
+executor's storage region is refused (eviction and disk blocks are not modelled); `unpersist` posts
+`UnpersistRDD` and frees the blocks.
+
 ## The portal and the one-command stack (built in Phase 7)
 
 ```

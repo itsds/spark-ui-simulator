@@ -1788,10 +1788,169 @@ S15 = {
     "E14": _s15_activity,
 }
 
+# ---------------------------------------------------------------------------- scenario 13 (missing cache)
+
+
+def _s13_desc(x: Ctx, exec_id: int) -> str:
+    return x.get(f"sql/{exec_id}", details="true", planDescription="true")["planDescription"]
+
+
+def _s13_final_blocks(x: Ctx, exec_id: int, name: str) -> list[str]:
+    """The Details blocks of the operators called `name` in a query's Final Plan (not the Initial Plan's)."""
+    desc = _s13_desc(x, exec_id)
+    tree, _, blocks = desc.partition("\n\n\n")
+    final = tree.split("+- == Initial Plan ==")[0]
+    ids = re.findall(rf"(?<!\w){re.escape(name)} \((\d+)\)", final)
+    by_id = {m.group(1): b for b in blocks.split("\n\n") if (m := re.match(r"\((\d+)\) ", b))}
+    return [by_id[i] for i in ids]
+
+
+def _s13_tables(x: Ctx, exec_id: int) -> str:
+    """The tables a query scans: each Final Plan `Scan parquet`'s Location, without the warehouse root and the
+    partition directory."""
+    out = []
+    for b in _s13_final_blocks(x, exec_id, "Scan parquet "):
+        loc = re.search(r"Location: InMemoryFileIndex \[\S*/warehouse/([^\]]+)\]", b).group(1)
+        out.append(re.sub(r"/dt=[^/]*$", "", loc))
+    return ", ".join(out)
+
+
+def _s13_scanned_tables(c: Ctx) -> str:
+    g = c.runs["last_good"]
+    return "; ".join(f"query {q}: {_s13_tables(g, q)} → {_s13_tables(c, q)}" for q in (1, 2))
+
+
+def _s13_counts(c: Ctx) -> str:
+    def row(x: Ctx) -> str:
+        tasks = sum(s["numCompleteTasks"] for s in x.stages if s["status"] == "COMPLETE")
+        return f"{len(x.get('jobs'))} jobs, {tasks:,} tasks"
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s13_query_stages(x: Ctx, exec_id: int) -> list[dict]:
+    q = next(e for e in x.get("sql", details="false") if e["id"] == exec_id)
+    jobs = [j for j in x.get("jobs") if j["jobId"] in q["successJobIds"]]
+    sids = {sid for j in jobs for sid in j["stageIds"]}
+    return [s for s in x.stages if s["stageId"] in sids and s["status"] == "COMPLETE"]
+
+
+def _s13_event_scans(c: Ctx) -> str:
+    """Per query of the incident, the stage that reads the day's events (stage 2's input records)."""
+    events = c.stage(2)["inputRecords"]
+    out = []
+    for q in range(3):
+        (s,) = [s for s in _s13_query_stages(c, q) if s["inputRecords"] == events]
+        out.append(f"query {q}: stage {s['stageId']}, {s['numTasks']:,} tasks, {fmt_bytes(s['inputBytes'])}, "
+                   f"{fmt_duration(_stage_ms(s))}")
+    return "; ".join(out) + f" ({events:,} records each)"
+
+
+def _s13_same_work(c: Ctx) -> str:
+    """The events scan and the broadcast join in each query of the incident: the same rows every time."""
+    vals = []
+    for q in range(3):
+        scan = max(_nodes(c, q, "Scan parquet "), key=_rows)
+        (bhj,) = _nodes(c, q, "BroadcastHashJoin")
+        vals.append(f"Scan parquet (events) {_rows(scan):,} rows from {_metric(scan, 'number of files read')} files, "
+                    f"BroadcastHashJoin {_rows(bhj):,} rows")
+    return f"{vals[0]}, in queries 0, 1 and 2" if len(set(vals)) == 1 else " / ".join(vals)
+
+
+def _s13_funnel_jobs(c: Ctx) -> str:
+    """The jobs of query 1 (daily_funnel) in the incident and how long each took."""
+    q = next(e for e in c.get("sql", details="false") if e["id"] == 1)
+    return ", ".join(f"job {j} {fmt_duration(_job_ms(c, j))}" for j in sorted(q["successJobIds"]))
+
+
+def _s13_executor_totals(c: Ctx) -> str:
+    """The Executors tab's totals (utils.js formatBytes): Input, Shuffle Write, Task Time, last good → incident."""
+    def tot(x: Ctx, key: str) -> float:
+        return sum(e[key] for e in x.get("allexecutors") if e["id"] != "driver")
+
+    g = c.runs["last_good"]
+    return "; ".join(f"{label} {f(tot(g, key))} → {f(tot(c, key))}" for label, key, f in (
+        ("input", "totalInputBytes", fmt_bytes_js), ("shuffle write", "totalShuffleWrite", fmt_bytes_js),
+        ("task time", "totalDuration", fmt_duration)))
+
+
+def _s13_funnel_agg(c: Ctx) -> str:
+    """Query 1 (daily_funnel): partial → final HashAggregate rows, and the shuffle between them."""
+    def row(x: Ctx) -> str:
+        aggs = sorted(_nodes(x, 1, "HashAggregate"), key=lambda n: n["nodeId"])  # final (root side) first
+        (ex,) = [n for n in _nodes(x, 1, "Exchange") if aggs[0]["nodeId"] < n["nodeId"] < aggs[1]["nodeId"]]
+        return (f"{_rows(aggs[1]):,} → {_rows(aggs[0]):,} rows, {_metric(ex, 'shuffle bytes written')} "
+                f"shuffled")
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s13_written(c: Ctx) -> str:
+    def w(x: Ctx, q: int) -> str:
+        (cmd,) = _nodes(x, q, "Execute InsertIntoHadoopFsRelationCommand")
+        return f"{_metric(cmd, 'number of written files')} files, {_metric(cmd, 'written output')}"
+
+    g = c.runs["last_good"]
+    return "; ".join(f"{name}: {w(g, q)} → {w(c, q)}" for q, name in ((1, "daily_funnel"),
+                                                                       (2, "customer_daily_activity")))
+
+
+def _s13_no_cache(c: Ctx) -> str:
+    """Storage tab (cached RDDs) and the SQL tab (InMemoryTableScan / TableCacheQueryStage), both runs."""
+    cached = [r for x in c.runs.values() for r in x.get("storage/rdd")]
+    scans = [n for x in c.runs.values() for q in x.get("sql", details="false")
+             for n in _sql(x, q["id"])["nodes"] if n["nodeName"] in ("InMemoryTableScan", "TableCacheQueryStage")]
+    return f"{len(cached)} cached RDDs, {len(scans)} InMemoryTableScan nodes (both runs)"
+
+
+def _s13_activity_input(c: Ctx) -> str:
+    """Query 2 (customer_daily_activity): the Final Plan's Exchanges and the partitions AQE reads them as."""
+    def row(x: Ctx) -> str:
+        out = []
+        for b in _s13_final_blocks(x, 2, "Exchange"):
+            out.append(re.sub(r"#[0-9]+L?", "", re.search(r"Arguments: (hashpartitioning\([^)]*\))", b).group(1)))
+        reads = sorted({_metric(n, "number of partitions") for n in _nodes(x, 2, "AQEShuffleRead")})
+        ex = f"{out[0]} x{len(out)}" if len(set(out)) == 1 and len(out) > 1 else ", ".join(out)
+        return f"{ex} read as {'/'.join(reads)} partitions"
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s13_file_reads(c: Ctx) -> str:
+    """Every executor's stderr: the `FileScanRDD: Reading File path` lines of the day's raw events files."""
+    def n(x: Ctx) -> int:
+        total = 0
+        for e in x.get("allexecutors"):
+            if e["id"] == "driver":
+                continue
+            total += len(re.findall(r"INFO FileScanRDD: Reading File path: \S+/web\.db/events/dt=", _stderr(e)))
+        return total
+
+    return f"{n(c.runs['last_good']):,} → {n(c):,}"
+
+
+S13 = {
+    "E1": lambda c: f"{_app_duration(c.runs['last_good'])} → {_app_duration(c)}",
+    "E2": lambda c: f"{_sql_durations(c.runs['last_good'])} → {_sql_durations(c)}",
+    "E3": _s13_counts,
+    "E4": _s13_scanned_tables,
+    "E5": _s13_event_scans,
+    "E6": _s13_same_work,
+    "E7": _s13_funnel_jobs,
+    "E8": _s13_executor_totals,
+    "E9": _s13_no_cache,
+    "E10": _s13_funnel_agg,
+    "E11": _s13_written,
+    "E12": _s13_activity_input,
+    "E13": _same_conf_both,
+    "E14": _s15_events_input,  # stage 2's input records, last good → incident
+    "E15": _s13_file_reads,
+}
+
 EVIDENCE = {"00-healthy-baseline": S00, "01-join-skew": S01, "02-shuffle-partitions-spill": S02,
             "03-memory-overhead-kills": S03, "04-small-files": S04, "05-missed-broadcast-join": S05,
             "09-bad-node-straggler": S09, "06-partition-pruning-failure": S06, "07-exploding-join": S07,
-            "12-fetch-failure-stage-retry": S12, "15-skewed-output": S15}
+            "12-fetch-failure-stage-retry": S12, "13-missing-cache": S13, "15-skewed-output": S15}
 
 
 # ---------------------------------------------------------------------------- solution.md

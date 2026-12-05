@@ -53,7 +53,7 @@ Target: **Apache Spark 3.5.9 on YARN** (cluster mode, Hadoop 3.x).
 | 10 | Python UDF bottleneck |
 | 11 | Driver bottleneck |
 | 12 | Fetch failure / stage retry ✅ [`scenarios/12-fetch-failure-stage-retry`](scenarios/12-fetch-failure-stage-retry/ticket.md) |
-| 13 | Missing cache / recomputation |
+| 13 | Missing cache / recomputation ✅ [`scenarios/13-missing-cache`](scenarios/13-missing-cache/ticket.md) |
 | 14 | YARN queue starvation |
 | 15 | Skewed / small-file output ✅ [`scenarios/15-skewed-output`](scenarios/15-skewed-output/ticket.md) |
 | ★ | Multi-cause capstones |

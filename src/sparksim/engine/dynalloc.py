@@ -134,8 +134,11 @@ class ExecutorAllocationManager:
             return
         now = self.run.sim.now
         idle_ms = int(self.conf.idle_timeout_s * 1000)
+        # an executor holding cached blocks times out after spark.dynamicAllocation.cachedExecutorIdleTimeout
+        # (infinity by default): never while they stay
         timed_out = sorted((eid for eid, tr in self.executors.items()
-                            if not tr.pending_removal and (t := tr.timeout_at(idle_ms)) is not None and t <= now),
+                            if not tr.pending_removal and (t := tr.timeout_at(idle_ms)) is not None and t <= now
+                            and not self.run.cached_on(eid)),
                            key=lambda e: e)  # ExecutorMonitor sorts by id (string order)
         if timed_out:
             self.initializing = False

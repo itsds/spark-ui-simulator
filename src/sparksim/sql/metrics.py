@@ -39,11 +39,13 @@ from .nodes import (
     FileSourceScan,
     Filter,
     HashAggregate,
+    InMemoryTableScan,
     QueryStage,
     ShuffleExchange,
     Sort,
     SortMergeJoin,
     SparkPlan,
+    TableCacheQueryStage,
     WholeStageCodegen,
     WriteFiles,
 )
@@ -77,8 +79,10 @@ def task_updates(stage_root: SparkPlan, res: TaskResult) -> list[tuple[int, int]
 
     def elapsed(n: SparkPlan) -> float:
         """Wall time from the start of the stage's pipeline until `n` is exhausted."""
-        if isinstance(n, FileSourceScan):
+        if isinstance(n, (FileSourceScan, InMemoryTableScan)):
             return read_ms(n)
+        if isinstance(n, TableCacheQueryStage):
+            return read_ms(n.plan)
         if isinstance(n, AQEShuffleRead):
             return read_ms(n.children[0].plan)
         if isinstance(n, QueryStage):
@@ -118,10 +122,16 @@ def task_updates(stage_root: SparkPlan, res: TaskResult) -> list[tuple[int, int]
                 put(n, "avgHashProbe", 10 * (1.0 + t.rows_out / cap))
             if t.spill:
                 put(n, "spillSize", t.spill)
+        elif isinstance(n, InMemoryTableScan):
+            put(n, "numOutputRows", srcs[id(n)].rows)
+        elif isinstance(n, TableCacheQueryStage):
+            visit(n.plan, n)
+            return
         elif isinstance(n, WholeStageCodegen):
             d = elapsed(n.children[0])
-            if isinstance(parent, (ShuffleExchange, WriteFiles, BroadcastExchange)):
-                d += res.sink_cpu_ns / 1e6 * scale  # the sink pulls rows through the pipeline
+            # the sink pulls rows through the pipeline (a cache build stage's root: the cached batch builder)
+            if parent is None or isinstance(parent, (ShuffleExchange, WriteFiles, BroadcastExchange)):
+                d += res.sink_cpu_ns / 1e6 * scale
             put(n, "pipelineTime", d, always=True)
         elif isinstance(n, ShuffleExchange) and res.sink_rows:
             w = m.shuffle_write

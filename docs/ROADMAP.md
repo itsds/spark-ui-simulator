@@ -208,8 +208,8 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
 | ✅ | 07 Exploding join | done (ADR-049, ADR-050) |
 | ✅ | 04 Small files | done (ADR-051, ADR-052, ADR-053) |
 | ✅ | 15 Skewed / small-file output | done (ADR-054, ADR-055) |
-| **next** | **13 Missing cache / recomputation** | a workload reusing a DataFrame; cache / persist, RDD blocks, the Storage tab (ref04 has it for real) |
-| 8 | 10 Python UDF bottleneck | `BatchEvalPython` / `ArrowEvalPython` plan nodes, Python worker cost and logs (ref06 has them for real) |
+| ✅ | 13 Missing cache / recomputation | done (ADR-056, ADR-057, ADR-058) |
+| **next** | **10 Python UDF bottleneck** | `BatchEvalPython` / `ArrowEvalPython` plan nodes, Python worker cost and logs (ref06 has them for real) |
 | 9 | 11 Driver bottleneck | driver-side time between jobs, `collect` / `toPandas` result sizes (ref07 has it for real) |
 | 10 | 08 GC pressure | a GC model that reacts to heap occupancy (object-heavy rows, cached deserialized data) |
 | 11 | 14 YARN queue starvation | queue capacity and other tenants in the RM model, a slow executor ramp-up |
@@ -327,6 +327,30 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
         partition values in reader lines, `__partition_columns` as Spark prints it
   - [x] Fixed on the way: written files' `.c000` (partitioned) / `-c000` (unpartitioned) counter (ADR-051's
         claim corrected)
+- [x] 13 Missing cache / recomputation (`13-missing-cache`, ADR-058): release 2.7 (BI-3150) adds a campaign column to
+      the funnel and makes both aggregates group the `enriched` DataFrame instead of reading `events_enriched` back
+      (workload params `aggregates_from`, `funnel_by_campaign`): every action recomputes the enrichment, three scans
+      of the day's 1.2 TiB of raw events, both joins three times, task time 12.5 h → 26.6 h; 5.6 → 11.2 min;
+      `daily_funnel` 2,400 files, `customer_daily_activity` 1,200 (no exchange of its own); 15 evidence values
+      (`tests/test_scenario13_hs.py`); the read-back verified as the fix (5.9 min), `cache()` as a slower one that
+      needs 24g executors (8.4 min; at 16g the cache exceeds the storage regions), the campaign column as a red
+      herring (9.2 min without it)
+  - [x] Checked on real Spark 3.5.9 (ref04 + local run, `reference/local/cache_reuse.py` + `.txt`, ADR-056): no reuse
+        across actions without cache; the clustered aggregate needs no exchange; the cold cache's inner AQE jobs
+        and `SQLAdaptiveSQLMetricUpdates` (45, 34, 11 metrics), the build job, `TableCacheQueryStage` /
+        `InMemoryTableScan` / `InMemoryRelation`, no final-stage coalescing in a cached plan (bytecode), the cached
+        RDD's name, level and call site, `UnpersistRDD`, the executors' block lines; the cost of building (4,633 ns
+        per row) and reading (198 ns) a cache
+  - [x] Simulator (ADR-057): `DataFrame.cache()`, `CachedRelation`, `TableCacheQueryStage`, the build inside the
+        first action's execution, `CacheSink` / `CacheSource`, executor-level locality (`PROCESS_LOCAL`) in the
+        TaskScheduler, storage memory in execution memory and executor metrics, the storage-region guard,
+        `unpersist`, dynamic allocation keeping executors with cached blocks, container log lines
+  - [ ] Shuffle blocks as a function of the data (ADR-058): the same exchange run twice spreads its rows the same
+        way, and a coalesced task's join output sums per original reducer. Re-baselines every scenario: a session
+        of its own (with ADR-053's)
+  - [ ] Explain after a replan (found this session, pre-existing): real Spark's Initial Plan reuses the current
+        plan's operator id of every scan (ref01); the simulator numbers the events scan anew. Fixing it
+        re-baselines every scenario's plan text
 - [ ] the rest, in the order above
 
 ## Backlog (later)
