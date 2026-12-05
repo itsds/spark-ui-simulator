@@ -429,7 +429,7 @@ class AppRun:
                                                        substream(world, f"names/{path}"))
                     continue
                 self.hdfs.create_dataset(path, files, d.mean_file_bytes, d.file_size_sigma, d.bytes_per_row,
-                                         _upstream_file_namer(substream(world, f"names/{path}")),
+                                         _upstream_file_namer(substream(world, f"names/{path}"), path),
                                          row_group_bytes=d.row_group_bytes,
                                          rng=substream(world, stream) if stream else None)
         am = self.am_host
@@ -1753,7 +1753,9 @@ class AppRun:
         if not hasattr(st, "_job_uuid"):
             st._job_uuid = uuid.UUID(int=substream(self.spec.seed, f"jobuuid/{st.stage_id}").getrandbits(128),
                                      version=4)
-        return f"part-{index:05d}-{st._job_uuid}-c000.snappy.parquet"
+        node = st.spec.sink.node  # the DataWritingCommand
+        partitioned = node is not None and bool(node.cmd.partition_columns)
+        return f"part-{index:05d}-{st._job_uuid}{file_counter(0, partitioned)}.snappy.parquet"
 
 
 def run_attempts(spec: AppSpec) -> list[AppRun]:
@@ -1840,9 +1842,19 @@ def _nm(ms: int) -> str:
     return nm_date(ms)
 
 
-def _upstream_file_namer(rng: random.Random):
+def file_counter(n: int, partitioned: bool) -> str:
+    """The file counter in a written file's name: `.c000` from a dynamic partition writer (its bucket-style
+    extension, BaseDynamicPartitionDataWriter), `-c000` from a write without partition columns
+    (SingleDirectoryDataWriter). Real logs: `orders/dt=…/part-…-<uuid>.c000`, `customers/part-…-<uuid>-c000`."""
+    return f"{'.' if partitioned else '-'}c{n:03d}"
+
+
+def _upstream_file_namer(rng: random.Random, directory: str):
+    """An upstream batch job's names: its job's uuid in every file; a `col=value` directory was written by a
+    dynamic partition writer."""
     job = uuid.UUID(int=rng.getrandbits(128), version=4)
-    return lambda i: f"part-{i:05d}-{job}-c000.snappy.parquet"  # FileFormatWriter's names (3.5.9: `-c000`)
+    ext = file_counter(0, "=" in directory.rsplit("/", 1)[-1])
+    return lambda i: f"part-{i:05d}-{job}{ext}.snappy.parquet"
 
 
 def quantile(xs: list[float], q: float) -> float:

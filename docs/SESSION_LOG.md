@@ -646,7 +646,7 @@ what was done, what's next, gotchas.
   - Checked on real Spark 3.5.9 first (ADR-051), with a local PySpark run over synthetic rows with the events'
     production schema: `reference/local/small_files.py` and its output `small_files.txt`. A
     `dropDuplicatesWithinWatermark` stream into a Parquet sink writes 200 files per micro-batch named
-    `part-<partition>-<uuid>.c000` (a uuid per file); a batch writer names `part-<task>-<job uuid>-c000`. The sink's
+    `part-<partition>-<uuid>.c000` (a uuid per file); a batch writer puts its job's uuid in every name. The sink's
     `_spark_metadata` is at the table root (`MetadataLogFileIndex`); the `dt=` directory with basePath is listed
     (`InMemoryFileIndex`). Small files encode some columns in up to 3.7x the bytes (a dictionary per file), with
     6,168 B footers. A DataFrame scan packs small files by size + open cost (44–45 files per task), and the scan's
@@ -655,7 +655,7 @@ what was done, what's next, gotchas.
   - Simulator (ADR-051): fault `small_files` (`StreamingLayout`, `Hdfs.create_streaming_dataset`: micro-batches
     following the workload's `HOURLY_TRAFFIC`, a footer per file, sink names), `Table.with_column_bytes`,
     `InputDataset.table` / `hourly_traffic` / `stream`, footer reads per file (`cost.model.footer_read`), `metadata
-    time` = the index's lookup (`FILE_INDEX_LIST_FILES_MS*`), batch files named `-c000`, `MAX_DIRECTORY_ITEMS`,
+    time` = the index's lookup (`FILE_INDEX_LIST_FILES_MS*`), `-c000` for unpartitioned tables, `MAX_DIRECTORY_ITEMS`,
     `slots` on the file model. Other scenarios: only the scans' `metadata time` and the batch files' names change in
     their logs (Scenario 00 and 06 regenerated and compared); no evidence, hint or test quotes either.
   - Scenario 04 (ADR-052): INGEST-812 replaces the hourly batch writing `web.db/events` with a 20 s streaming

@@ -298,13 +298,13 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
       5.6 min) and non-fixes (`maxPartitionBytes=1g`: 7.2 min, `openCostInBytes=1m`: 7.0 min). The incident's log
       is 142 MB (23,158 tasks); the History Server replays it with its default 1 GiB heap
   - [x] Checked on real Spark 3.5.9 (local run, `reference/local/small_files.py` + `.txt`, ADR-051): 200 files per
-        micro-batch named with a uuid each (`.c000`), batch writers' `-c000`, `_spark_metadata` at the root
-        (`MetadataLogFileIndex`) vs the `dt=` directory (`InMemoryFileIndex`), per-column Parquet bytes of small
-        files, footers, bin packing by size + open cost, `metadata time` ≠ the listing, `.coalesce(8)` after the
-        dedup (8 files, 200 state partitions)
+        micro-batch named with a uuid each, `.c000` / `-c000` for partitioned / unpartitioned writes,
+        `_spark_metadata` at the root (`MetadataLogFileIndex`) vs the `dt=` directory (`InMemoryFileIndex`),
+        per-column Parquet bytes of small files, footers, bin packing by size + open cost, `metadata time` ≠ the
+        listing, `.coalesce(8)` after the dedup (8 files, 200 state partitions)
   - [x] Simulator (ADR-051): fault `small_files`, `Hdfs.create_streaming_dataset` (hourly traffic, footers,
-        sink names), footer reads per file, `metadata time` from the index's lookup, `-c000` names, HDFS's
-        directory limit, `slots` on the file model
+        sink names), footer reads per file, `metadata time` from the index's lookup, `-c000` for unpartitioned
+        tables, HDFS's directory limit, `slots` on the file model
   - [ ] Re-calibrate the per-file read cost (ADR-053: ref07 shows ~40 ms per tiny file, the model ~6.5 ms) and
         re-baseline every scenario: a session of its own
 - [ ] the rest, in the order above

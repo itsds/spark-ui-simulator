@@ -1037,9 +1037,11 @@ Append new decisions at the bottom. Don't rewrite old ones; supersede them.
     partitioned by `dt` writes **200 files per micro-batch** (the stateful operator's shuffle has
     `spark.sql.shuffle.partitions` partitions, recorded in the checkpoint). They are named
     `part-<partition>-<random uuid>.c000.snappy.parquet` (`ManifestFileCommitProtocol`: a uuid per file), with one
-    `v1` log file per batch in `_spark_metadata` at the table root. A batch `FileFormatWriter` names its files
-    `part-<task>-<job uuid>-c000.snappy.parquet` (one uuid per write job, a dash before `c000`): the simulator
-    wrote `.c000` for those;
+    `v1` log file per batch in `_spark_metadata` at the table root. A batch `FileFormatWriter` puts one uuid per
+    write job in its names. The counter's separator depends on the partitioning, not on the writer: `.c000` from a
+    dynamic partition writer, `-c000` from a write without partition columns (the real YARN logs:
+    `orders/dt=…/part-…-<uuid>.c000`, `customers/part-…-<uuid>-c000`). *Corrected the same day (Scenario 15's
+    check): this ADR first said batch writers name `-c000`, from the local check's unpartitioned files;*
   - reading the `dt=` directory with `basePath` uses an `InMemoryFileIndex` (a listing); reading the table root
     uses the sink's log (`MetadataLogFileIndex`);
   - the same 1,056,000 rows as 3 files and as 200 files: 337.6 → 347.9 Parquet bytes per row. Per column the small
@@ -1065,13 +1067,14 @@ Append new decisions at the bottom. Don't rewrite old ones; supersede them.
   - The scan's `metadata time` is `FILE_INDEX_LIST_FILES_MS` + `FILE_INDEX_LIST_FILES_MS_PER_FILE` × files [ref]
     (the same random draw as before). It used to be the listing time (`FILE_LISTING_MS_PER_FILE` × files), which
     stays in the planning gap and the driver's `It took N ms` line.
-  - Batch-written files are named `-c000`.
+  - Files of unpartitioned tables are named `-c000`, files in a `col=value` directory `.c000`
+    (`runtime.file_counter`).
   - `MAX_DIRECTORY_ITEMS` = 1,048,576 (`dfs.namenode.fs-limits.max-directory-items`): `Hdfs` refuses a create past
     it, as the NameNode does (`MaxDirectoryItemsExceededException`).
   - `slots=True` on `HdfsFile`, `Block`, `RowGroup` and `PartitionedFile`: the incident's 864,000 files simulate in
     32 s and 3.4 GB of RSS.
 - **Consequences:** the other scenarios' event logs differ only in the scans' `metadata time` (Scenario 06's
-  2,019 ms is now 15 ms), and their container logs only in the batch files' names (`-c000`). No evidence value,
+  2,019 ms is now 15 ms), and their container logs only in the unpartitioned tables' file names (`-c000`). No evidence value,
   hint or test quotes either; no timing changed. Scenario 04's incident log is 142 MB (23,158 tasks), and the
   History Server replays it with its default 1 GiB heap. Not modelled: the sink's `_spark_metadata` log and readers
   of a table root through it, empty micro-batches, the stream's own checkpoint files.

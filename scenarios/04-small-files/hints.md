@@ -51,10 +51,10 @@ entries per call (`dfs.ls.limit`).
 <details><summary>Hint 7: who wrote these files</summary>
 
 Compare the events files' names in an executor's `stderr`, last good against incident:
-`part-00034-de292a93-…-c000.snappy.parquet` and `part-00059-f9356d65-….c000.snappy.parquet`. How many
-different uuids, and which part numbers? A batch `DataFrameWriter` job puts its job's uuid in every file name
-(`-c000`). Structured Streaming's file sink names each file with a uuid of its own (`.c000`). And why would
-the part numbers stop at `00199`?
+`part-00034-de292a93-….c000.snappy.parquet` and `part-00059-f9356d65-….c000.snappy.parquet`. How many
+different uuids, and which part numbers? A batch `DataFrameWriter` job puts its job's uuid in every file name.
+Structured Streaming's file sink names each file with a uuid of its own. And why would the part numbers stop at
+`00199`?
 </details>
 
 <details><summary>Hint 8: what changed upstream, and the fix</summary>
