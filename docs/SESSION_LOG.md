@@ -718,6 +718,8 @@ what was done, what's next, gotchas.
     local reference, the plan, `REPARTITION_BY_NUM` not coalesced, reader partition values, one task per country,
     the files, the runtime, the lost clustering, the salted fix (10.6 min, 796 files) and four non-fixes.
   - Docs: ROADMAP, SCENARIOS, README, ARCHITECTURE, CLAUDE.md (layout line), ADR-054–055.
+  - `uv run pytest`: 378 passed (~16 min, integration included); ruff clean; `sparksim up 15-skewed-output` +
+    `scripts/stack_check.py --scenario 15-skewed-output` pass; the stage 9 and SQL screenshots reviewed.
 - **Next:** 13 (missing cache / recomputation: a workload reusing a DataFrame, cache / persist, the Storage tab;
   ref04 has it for real). The per-file cost re-calibration (ADR-053) stays on the roadmap.
 - **Gotchas:**
