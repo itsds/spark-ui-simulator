@@ -228,6 +228,24 @@ class LAggregate(LNode):
 
 
 @dataclass(eq=False)
+class LRepartition(LNode):
+    """`df.repartition(cols)` / `df.repartition(n, cols)`: RepartitionByExpression, hash partitioning on the
+    expressions. `key_space` describes their values in the data (partition sizes)."""
+
+    child: LNode
+    keys: list
+    num_partitions: int | None
+    key_space: KeySpace
+
+    @property
+    def children(self):
+        return (self.child,)
+
+    def output(self):
+        return self.child.output()
+
+
+@dataclass(eq=False)
 class LWrite(LNode):
     child: LNode
     path: str
@@ -372,6 +390,12 @@ class DataFrame:
 
     def group_by(self, *keys: str) -> GroupedData:
         return GroupedData(self, [self[k] for k in keys])
+
+    def repartition(self, *cols: str | Expr, key_space: KeySpace, num_partitions: int | None = None) -> DataFrame:
+        """`repartition(*cols)` (REPARTITION_BY_COL, `spark.sql.shuffle.partitions`) or `repartition(n, *cols)`
+        (REPARTITION_BY_NUM). Columns by name or expressions over this DataFrame's columns."""
+        keys = [self[c] if isinstance(c, str) else c for c in cols]
+        return DataFrame(self.spark, LRepartition(self.plan, keys, num_partitions, key_space))
 
     def write_parquet(self, path: str, partition_by: list[str], sink: WriteSink, path_option: str | None = None,
                       mode: str = "Overwrite") -> LWrite:
@@ -566,6 +590,19 @@ def _plan(n: LNode, ctx: PlanContext, required: list[Attr] | None) -> SparkPlan:
 
     if isinstance(n, LAggregate):
         return _plan_aggregate(n, ctx)
+
+    if isinstance(n, LRepartition):
+        req = required if required is not None else n.output()
+        refs = [a for k in n.keys for a in k.refs()]
+        child = _plan(n.child, ctx, _ordered(list(req) + refs, n.child.output()))
+        key = (id(n), "repartition")
+        ex = ctx.stages.get(key)
+        if ex is None:
+            ex = ShuffleExchange(n.keys, n.num_partitions or ctx.spark.shuffle_partitions, child, ctx.plan_ids.next(),
+                                 key_space=n.key_space,
+                                 origin="REPARTITION_BY_NUM" if n.num_partitions else "REPARTITION_BY_COL")
+            ex.key = key
+        return ex
 
     raise TypeError(n)
 

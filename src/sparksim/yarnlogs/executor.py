@@ -210,11 +210,15 @@ def _parquet_value(v: str) -> str:
 
 
 def _partition_values(path: str) -> str:
-    """FileScanRDD prints the partition values InternalRow: a date partition as days since the epoch."""
-    for part in path.split("/"):
-        if part.startswith("dt=") and len(part) == 13:
-            return f"[{(date.fromisoformat(part[3:]) - EPOCH_DAY).days}]"
-    return "[empty row]"
+    """FileScanRDD prints the partition values InternalRow (GenericInternalRow.toString: `[v1,v2]`): a date
+    partition as days since the epoch, a string as itself; `[empty row]` for an unpartitioned file."""
+    values = []
+    for part in path.split("/")[:-1]:
+        col, eq, value = part.partition("=")
+        if not eq:
+            continue
+        values.append(str((date.fromisoformat(value) - EPOCH_DAY).days) if col == "dt" else value)
+    return f"[{','.join(values)}]" if values else "[empty row]"
 
 
 @dataclass
@@ -379,7 +383,7 @@ def _task_work(log, run: AppRun, ex: Executor, w: _Work, st: _State, rng: random
         _spill_lines(log, thread, page, res.exec_memory, windows, to_wall)
         if res.shuffle_sorter is not None and res.shuffle_sorter.spill > 0:
             _shuffle_spill_lines(log, tk.task_id, thread, page, res, windows, to_wall)
-    if isinstance(spec.sink, WriteSink) and res.output_file:
+    if isinstance(spec.sink, WriteSink) and (res.output_file or res.output_files):
         # FileFormatWriter.executeTask sets the task's committer up first; the first output file opens when the
         # first row reaches the writer, i.e. once the sort before the write has consumed all of its input.
         sorts = [b for op, _, b in windows if op.kind == "sort"]
@@ -591,18 +595,20 @@ def _write(log, run, ex, stage, tk, st: _State, t: int, opened: int, run_end: in
         log.info(t, "SQLHadoopMapReduceCommitProtocol",
                  "Using user defined output committer class org.apache.parquet.hadoop.ParquetOutputCommitter"
                  if _ == 0 else "Using output committer class org.apache.parquet.hadoop.ParquetOutputCommitter")
-    t = opened
-    log.info(t, "CodecConfig", "Compression: SNAPPY")
-    log.info(t, "CodecConfig", "Compression: SNAPPY")
-    log.info(t, "ParquetOutputFormat",
-             "ParquetRecordWriter [block size: 134217728b, row group padding size: 8388608b, validating: false]")
-    if cmd is not None:
-        log.info(t, "ParquetWriteSupport", write_support_message(cmd, stage))
-    if st.compressors < ex.cores:
-        st.compressors += 1
-        log.info(t + 1, "CodecPool", "Got brand-new compressor [.snappy]")
     commit_ms = max(1, int(tk.result.commit_ms))
     tc = run_end - commit_ms
+    files = tk.result.output_files or (None,)
+    for i in range(len(files)):  # a new Parquet writer per output file (a dynamic partition writer's next one)
+        t = opened if i == 0 else opened + (tc - opened) * sum(x[3] for x in files[:i]) // max(1, tk.result.sink_rows)
+        log.info(t, "CodecConfig", "Compression: SNAPPY")
+        log.info(t, "CodecConfig", "Compression: SNAPPY")
+        log.info(t, "ParquetOutputFormat",
+                 "ParquetRecordWriter [block size: 134217728b, row group padding size: 8388608b, validating: false]")
+        if cmd is not None:
+            log.info(t, "ParquetWriteSupport", write_support_message(cmd, stage))
+        if i == 0 and st.compressors < ex.cores:
+            st.compressors += 1
+            log.info(t + 1, "CodecPool", "Got brand-new compressor [.snappy]")
     jt = run.job_tracker_id(stage)
     att = f"attempt_{jt}_{stage.stage_id:04d}_m_{tk.index:06d}_{tk.task_id}"
     log.info(tc, "FileOutputCommitter", f"Saved output of task '{att}' to {out}/_temporary/0/"

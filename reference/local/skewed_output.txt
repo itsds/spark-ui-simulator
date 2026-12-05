@@ -1,0 +1,138 @@
+rows 2000000, countries 200, the biggest: DE 19%, shuffle partitions 48, advisory partition size 4m
+
+=== A. partitionBy(dt)
+  plan: (17) Execute InsertIntoHadoopFsRelationCommand: file:<dir>/out/A, false, [dt], Parquet, [__partition_columns=["dt"], path=<dir>/out/A], Overwrite, [customer_id, event_id, event_ts,
+  plan: (15) Sort [codegen id : 5]: [dt ASC NULLS FIRST], false, 0
+  plan: (6) Sort [codegen id : 3]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (4) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=101]
+  plan: (12) Sort [codegen id : 4]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (10) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=123]
+  write stage 8: 48 tasks, 48 wrote rows; records per task: median 41737, max 43642 (2.2% of 2000000); spilled 0 bytes; executor run time 12710 ms
+  write metrics: job commit time = 26, number of dynamic part = 1, number of output rows = 2000000, number of written files = 48, task commit time = 79, written output = 50372980
+  output: 48 files in 1 directories; country=DE: 48 files, 50372980 bytes
+  e.g. dt=2026-12-01/part-00000-5ad28c89-0dc1-474d-8545-ef7ef2c4e63e.c000.snappy.parquet … dt=2026-12-01/part-00047-5ad28c89-0dc1-474d-8545-ef7ef2c4e63e.c000.snappy.parquet
+  country=DE file names: tasks ['00000', '00001', '00002', '00003', '00004', '00005'] …, counters ['.c000']
+
+=== B. partitionBy(dt, country)
+  plan: (17) Execute InsertIntoHadoopFsRelationCommand: file:<dir>/out/B, false, [dt, country], Parquet, [__partition_columns=["dt","country"], path=<dir>/out/B], Overwrite, [customer_id, 
+  plan: (15) Sort [codegen id : 5]: [dt ASC NULLS FIRST, country ASC NULLS FIRST], false, 0
+  plan: (6) Sort [codegen id : 3]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (4) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=268]
+  plan: (12) Sort [codegen id : 4]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (10) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=290]
+  write stage 15: 48 tasks, 48 wrote rows; records per task: median 41737, max 43642 (2.2% of 2000000); spilled 0 bytes; executor run time 139852 ms
+  write metrics: job commit time = 2090, number of dynamic part = 200, number of output rows = 2000000, number of written files = 9590, task commit time = 40, written output = 98872667
+  output: 9590 files in 200 directories; country=DE: 48 files, 10642066 bytes
+  e.g. dt=2026-12-01/country=DE/part-00000-dd3db617-0080-494b-b1ca-cfce1ac826c8.c000.snappy.parquet … dt=2026-12-01/country=DE/part-00047-dd3db617-0080-494b-b1ca-cfce1ac826c8.c000.snappy.parquet
+  country=DE file names: tasks ['00000', '00001', '00002', '00003', '00004', '00005'] …, counters ['.c000']
+
+=== C. repartition(dt, country) + partitionBy(dt, country)
+  plan: (21) Execute InsertIntoHadoopFsRelationCommand: file:<dir>/out/C, false, [dt, country], Parquet, [__partition_columns=["dt","country"], path=<dir>/out/C], Overwrite, [customer_id, 
+  plan: (19) Sort [codegen id : 6]: [dt ASC NULLS FIRST, country ASC NULLS FIRST], false, 0
+  plan: (17) AQEShuffleRead: coalesced
+  plan: (15) Exchange: hashpartitioning(dt, country, 48), REPARTITION_BY_COL, [plan_id=585]
+  plan: (6) Sort [codegen id : 3]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (4) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=462]
+  plan: (12) Sort [codegen id : 4]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (10) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=479]
+  write stage 26: 21 tasks, 21 wrote rows; records per task: median 65491, max 381346 (19.1% of 2000000); spilled 0 bytes; executor run time 8603 ms
+  write metrics: job commit time = 35, number of dynamic part = 200, number of output rows = 2000000, number of written files = 200, task commit time = 4, written output = 54345245
+  AQEShuffleRead metrics: number of coalesced partitions = 8, number of partitions = 21
+  output: 200 files in 200 directories; country=DE: 1 files, 8825850 bytes
+  e.g. dt=2026-12-01/country=DE/part-00019-e79b31dc-5cd4-40e8-9217-e2601ac9fdda.c000.snappy.parquet
+  country=DE file names: tasks ['00019'], counters ['.c000']
+
+=== D. C + maxRecordsPerFile=40000  (spark.sql.files.maxRecordsPerFile=40000)
+  plan: (21) Execute InsertIntoHadoopFsRelationCommand: file:<dir>/out/D, false, [dt, country], Parquet, [__partition_columns=["dt","country"], path=<dir>/out/D], Overwrite, [customer_id, 
+  plan: (19) Sort [codegen id : 6]: [dt ASC NULLS FIRST, country ASC NULLS FIRST], false, 0
+  plan: (17) AQEShuffleRead: coalesced
+  plan: (15) Exchange: hashpartitioning(dt, country, 48), REPARTITION_BY_COL, [plan_id=846]
+  plan: (6) Sort [codegen id : 3]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (4) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=723]
+  plan: (12) Sort [codegen id : 4]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (10) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=740]
+  write stage 37: 21 tasks, 21 wrote rows; records per task: median 65491, max 381346 (19.1% of 2000000); spilled 0 bytes; executor run time 9253 ms
+  write metrics: job commit time = 32, number of dynamic part = 200, number of output rows = 2000000, number of written files = 235, task commit time = 18, written output = 58156823
+  AQEShuffleRead metrics: number of coalesced partitions = 8, number of partitions = 21
+  output: 235 files in 200 directories; country=DE: 10 files, 10311265 bytes
+  e.g. dt=2026-12-01/country=DE/part-00019-48b12ee7-3242-4292-ad32-fd831a86769e.c000.snappy.parquet … dt=2026-12-01/country=DE/part-00019-48b12ee7-3242-4292-ad32-fd831a86769e.c009.snappy.parquet
+  country=DE file names: tasks ['00019'], counters ['.c000', '.c001', '.c002', '.c003', '.c004', '.c005'] …
+
+=== E. repartition(192, dt, country) + partitionBy(dt, country)
+  plan: (20) Execute InsertIntoHadoopFsRelationCommand: file:<dir>/out/E, false, [dt, country], Parquet, [__partition_columns=["dt","country"], path=<dir>/out/E], Overwrite, [customer_id, 
+  plan: (18) Sort [codegen id : 6]: [dt ASC NULLS FIRST, country ASC NULLS FIRST], false, 0
+  plan: (15) Exchange: hashpartitioning(dt, country, 192), REPARTITION_BY_NUM, [plan_id=1107]
+  plan: (6) Sort [codegen id : 3]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (4) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=984]
+  plan: (12) Sort [codegen id : 4]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (10) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=1001]
+  write stage 48: 192 tasks, 123 wrote rows; records per task: median 445, max 380322 (19.0% of 2000000); spilled 0 bytes; executor run time 11337 ms
+  write metrics: job commit time = 55, number of dynamic part = 200, number of output rows = 2000000, number of written files = 200, task commit time = 79, written output = 54345245
+  output: 200 files in 200 directories; country=DE: 1 files, 8825850 bytes
+  e.g. dt=2026-12-01/country=DE/part-00046-a39599d7-f4df-4d0a-b442-9b9104b0acd4.c000.snappy.parquet
+  country=DE file names: tasks ['00046'], counters ['.c000']
+
+=== F. SELECT /*+ REBALANCE(dt, country) */ + partitionBy(dt, country)
+  plan: (21) Execute InsertIntoHadoopFsRelationCommand: file:<dir>/out/F, false, [dt, country], Parquet, [__partition_columns=["dt","country"], path=<dir>/out/F], Overwrite, [customer_id, 
+  plan: (19) Sort [codegen id : 6]: [dt ASC NULLS FIRST, country ASC NULLS FIRST], false, 0
+  plan: (17) AQEShuffleRead: coalesced and skewed
+  plan: (15) Exchange: hashpartitioning(dt, country, 48), REBALANCE_PARTITIONS_BY_COL, [plan_id=1366]
+  plan: (6) Sort [codegen id : 3]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (4) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=1243]
+  plan: (12) Sort [codegen id : 4]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (10) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=1260]
+  write stage 59: 48 tasks, 48 wrote rows; records per task: median 50910, max 64813 (3.2% of 2000000); spilled 0 bytes; executor run time 10547 ms
+  write metrics: job commit time = 55, number of dynamic part = 200, number of output rows = 2000000, number of written files = 296, task commit time = 19, written output = 58067912
+  AQEShuffleRead metrics: number of coalesced partitions = 6, number of partitions = 48, number of skewed partition splits = 35, number of skewed partitions = 11
+  output: 296 files in 200 directories; country=DE: 7 files, 10154692 bytes
+  e.g. dt=2026-12-01/country=DE/part-00040-c8083c02-5a00-4f2e-9788-9dfc44c79086.c000.snappy.parquet … dt=2026-12-01/country=DE/part-00046-c8083c02-5a00-4f2e-9788-9dfc44c79086.c000.snappy.parquet
+  country=DE file names: tasks ['00040', '00041', '00042', '00043', '00044', '00045'] …, counters ['.c000']
+
+=== G. repartition(dt, country, pmod(hash(event_id), 8)) + partitionBy(dt, country)
+  plan: (21) Execute InsertIntoHadoopFsRelationCommand: file:<dir>/out/G, false, [dt, country], Parquet, [__partition_columns=["dt","country"], path=<dir>/out/G], Overwrite, [customer_id, 
+  plan: (19) Sort [codegen id : 6]: [dt ASC NULLS FIRST, country ASC NULLS FIRST], false, 0
+  plan: (17) AQEShuffleRead: coalesced
+  plan: (15) Exchange: hashpartitioning(dt, country, pmod(hash(event_id, 42), 8), 48), REPARTITION_BY_COL, [plan_id=1632]
+  plan: (6) Sort [codegen id : 3]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (4) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=1509]
+  plan: (12) Sort [codegen id : 4]: [customer_id ASC NULLS FIRST], false, 0
+  plan: (10) Exchange: hashpartitioning(customer_id, 48), ENSURE_REQUIREMENTS, [plan_id=1526]
+  write stage 70: 40 tasks, 40 wrote rows; records per task: median 45203, max 99157 (5.0% of 2000000); spilled 0 bytes; executor run time 26514 ms
+  write metrics: job commit time = 291, number of dynamic part = 200, number of output rows = 2000000, number of written files = 1454, task commit time = 15, written output = 65141580
+  AQEShuffleRead metrics: number of coalesced partitions = 6, number of partitions = 40
+  output: 1454 files in 200 directories; country=DE: 7 files, 10692618 bytes
+  e.g. dt=2026-12-01/country=DE/part-00011-330fda7c-b71b-4b63-bee9-4bd4b4a02b21.c000.snappy.parquet … dt=2026-12-01/country=DE/part-00033-330fda7c-b71b-4b63-bee9-4bd4b4a02b21.c000.snappy.parquet
+  country=DE file names: tasks ['00011', '00012', '00013', '00016', '00021', '00024'] …, counters ['.c000']
+
+=== H. the day read back (basePath + dt directory): listing jobs and the scan
+  A:
+    scan: dynamic partition pruning time = 0, metadata time = 0, number of files read = 48, number of output rows = 2000000, number of partitions read = 1, scan time = 140, size of files read = 50372980
+  C:
+    listing job 45: 'Listing leaf files and directories for 200 paths:', stages [(75, 'parquet at NativeMethodAccessorImpl.java:0', 200)]; description continues 'file:<dir>/out/C'…
+    scan: dynamic partition pruning time = 0, metadata time = 1, number of files read = 200, number of output rows = 2000000, number of partitions read = 200, scan time = 318, size of files read = 54345245
+  B:
+    listing job 49: 'Listing leaf files and directories for 200 paths:', stages [(80, 'parquet at <unknown>:0', 200)]; description continues 'file:<dir>/out/B'…
+    scan: dynamic partition pruning time = 0, metadata time = 5, number of files read = 9590, number of output rows = 2000000, number of partitions read = 200, scan time = 5777, size of files read = 98872667
+
+=== INFO lines (driver.log): AQE, commit
+[main] WARN Utils: Your hostname, vm resolves to a loopback address: 127.0.0.1; using 192.0.2.2 instead (on interface eth0)
+[main] WARN Utils: Set SPARK_LOCAL_IP if you need to bind to another address
+[Thread-3] WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+[Thread-3] INFO SQLHadoopMapReduceCommitProtocol: Using user defined output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+[Thread-3] INFO SQLHadoopMapReduceCommitProtocol: Using output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+[Executor task launch worker for task 3.0 in stage 0.0 (TID 3)] INFO SQLHadoopMapReduceCommitProtocol: Using user defined output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+[Executor task launch worker for task 3.0 in stage 0.0 (TID 3)] INFO SQLHadoopMapReduceCommitProtocol: Using output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+[Thread-3] INFO FileFormatWriter: Start to commit write Job 2c869371-0330-4831-ae28-d477cad7860f.
+[Thread-3] INFO FileFormatWriter: Write Job 2c869371-0330-4831-ae28-d477cad7860f committed. Elapsed time: 11 ms.
+[Thread-3] INFO FileFormatWriter: Finished processing stats for write job 2c869371-0330-4831-ae28-d477cad7860f.
+[Thread-3] INFO FileFormatWriter: Start to commit write Job ec4c368b-8b49-45fb-a50a-11163a3b8d25.
+[Thread-3] INFO FileFormatWriter: Write Job ec4c368b-8b49-45fb-a50a-11163a3b8d25 committed. Elapsed time: 10 ms.
+[Thread-3] INFO FileFormatWriter: Finished processing stats for write job ec4c368b-8b49-45fb-a50a-11163a3b8d25.
+[Thread-3] INFO InMemoryFileIndex: It took 8 ms to list leaf files for 1 paths.
+[Thread-3] INFO InMemoryFileIndex: It took 1 ms to list leaf files for 1 paths.
+[Thread-3] INFO ShufflePartitionsUtil: For shuffle(0, 1), advisory target size: 4194304, actual target size 4194304, minimum partition size: 1048576
+[Thread-3] INFO ShufflePartitionsUtil: For shuffle(2, 3), advisory target size: 4194304, actual target size 4194304, minimum partition size: 1048576
+[Thread-3] INFO ShufflePartitionsUtil: For shuffle(6), advisory target size: 4194304, actual target size 4194304, minimum partition size: 1048576
+[Thread-3] INFO ShufflePartitionsUtil: For shuffle(9), advisory target size: 4194304, actual target size 4194304, minimum partition size: 1048576
+[Thread-3] INFO HadoopFSUtils: Listing leaf files and directories in parallel under 200 paths. The first several paths are: file:<dir>/out/C/dt=2026-12-01/country=CZ, file:<dir>/out/C/dt=2026-12-01/country=AB, file:<dir>/out/C/dt=2026-12-01/country=IE, file:<dir>/out/C/dt=2026-12-01/country=CU, file:<dir>/out/C/dt=2026-12-01/country=BR, file:<dir>/out/C/dt=2026-12-01/country=DP, file:<dir>/out/C/dt=2026-12-01/country=EV, file:<dir>/out/C/dt=2026-12-01/country=AX, file:<dir>/out/C/dt=2026-12-01/country=AG, file:<dir>/out/C/dt=2026-12-01/country=DL.
+[Thread-3] INFO HadoopFSUtils: Listing leaf files and directories in parallel under 200 paths. The first several paths are: file:<dir>/out/B/dt=2026-12-01/country=CZ, file:<dir>/out/B/dt=2026-12-01/country=AB, file:<dir>/out/B/dt=2026-12-01/country=IE, file:<dir>/out/B/dt=2026-12-01/country=CU, file:<dir>/out/B/dt=2026-12-01/country=BR, file:<dir>/out/B/dt=2026-12-01/country=DP, file:<dir>/out/B/dt=2026-12-01/country=EV, file:<dir>/out/B/dt=2026-12-01/country=AX, file:<dir>/out/B/dt=2026-12-01/country=AG, file:<dir>/out/B/dt=2026-12-01/country=DL.

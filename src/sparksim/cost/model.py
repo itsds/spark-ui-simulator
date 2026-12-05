@@ -64,6 +64,8 @@ class StageContext:
     # a join whose build side isn't unique on the key: its output per matched row, per reduce partition, relative
     # to the mean (`model.shuffle.fanout_weights`)
     fanout_weights: object = None
+    # a dynamic partition write: (plan, rows, nprng) -> the task's files [(directory, file counter, rows)]
+    write_files: object = None
 
     def exchange_for(self, name: str) -> ShuffleExchange:
         return self.exchanges[name]
@@ -137,6 +139,8 @@ class TaskResult:
     spill_op: int | None = None  # index in trace of the operator that spilled
     spill_ms: float = 0.0
     shuffle_sorter: ShuffleSorterTrace | None = None  # an UnsafeShuffleWriter's buffer (> 200 reduce partitions)
+    # a dynamic partition write's files: (directory, file counter, bytes, rows), in the order it wrote them
+    output_files: tuple = ()
 
     @property
     def duration_ms(self) -> int:
@@ -301,6 +305,7 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     write_ms = 0.0
     sorter = None
     output_file = None
+    output_files: tuple = ()
     result_bytes = cal.RESULT_BASE_BYTES + rng.randint(0, cal.RESULT_JITTER_BYTES)
     sink = spec.sink
     sink_rows, sink_rb, sink_cpu, commit_ms = rows, rb, 0.0, 0.0
@@ -326,6 +331,23 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
             m.peak_execution_memory += round(sorter.held)  # incPeakExecutionMemory adds every consumer's peak
             exec_mem = max(exec_mem, sorter.held)  # it fills after the operators below it have let go
         result_bytes += r + 48 if r <= 2000 else 160 + r // 64  # Compressed / HighlyCompressedMapStatus
+    elif isinstance(sink, WriteSink) and sink.partition_dirs:
+        # a dynamic partition writer: one file per partition directory its rows fall in (written one after the
+        # other: the rows are sorted by the partition columns), split further at maxRecordsPerFile
+        files = ctx.write_files(plan, rows, nprng) if rows else []
+        sizes = [round(r * sink.bytes_per_row * lognormal(rng, 0.02)) + (cal.PARQUET_FILE_OVERHEAD_BYTES if i else 0)
+                 for i, (_, _, r) in enumerate(files)]
+        nbytes = sum(sizes)
+        extra = max(0, len(files) - 1)
+        sink_cpu = rows * cal.PARQUET_ENCODE_NS_PER_ROW + nbytes * cal.PARQUET_ENCODE_NS_PER_BYTE
+        cpu_ns += sink_cpu + extra * cal.PARQUET_WRITER_OPEN_NS
+        commit_ms = cal.TASK_COMMIT_MS * lognormal(rng, 0.3)
+        write_ms += (nbytes / (cal.HDFS_WRITE_MBPS * io_speed * net * MiB) * 1e3 + extra * cal.HDFS_CREATE_MS
+                     + commit_ms)
+        m.output = OutputMetrics(nbytes, rows)
+        output_files = tuple((d, c, b, r) for (d, c, r), b in zip(files, sizes, strict=True))
+        # WriteTaskResult: the commit message (a path per file) + the stats (the partitions it wrote)
+        result_bytes += 3_900 + rng.randint(0, 600) + 150 * extra
     elif isinstance(sink, WriteSink):
         nbytes = round(rows * sink.bytes_per_row * lognormal(rng, 0.02)) if rows else 0
         sink_cpu = rows * cal.PARQUET_ENCODE_NS_PER_ROW + nbytes * cal.PARQUET_ENCODE_NS_PER_BYTE
@@ -389,7 +411,7 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
                 sr.fetch_wait_ms = round(rd.fetch_wait_time * sr.stats.remote_bytes / rd.remote_bytes_read)
     return TaskResult(m, deser_ms, run, ser_ms, sched_ms, round(exec_mem), fetching, output_file,
                       rows, trace, sources, wall_per_cpu, sink_rows, sink_rb, sink_cpu, commit_ms, spill_op, spill_ms,
-                      sorter)
+                      sorter, output_files=output_files)
 
 
 def killed_metrics(res: TaskResult, run_elapsed_ms: int) -> TaskMetrics:

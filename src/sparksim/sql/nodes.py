@@ -509,24 +509,28 @@ class BroadcastHashJoin(_Join):
 
 
 class ShuffleExchange(SparkPlan):
-    """`ShuffleExchangeExec(hashpartitioning(keys, n), child, ENSURE_REQUIREMENTS)`."""
+    """`ShuffleExchangeExec(hashpartitioning(keys, n), child, origin)`: ENSURE_REQUIREMENTS (a join's or an
+    aggregate's distribution), REPARTITION_BY_COL (`repartition(cols)`: AQE may coalesce it) or
+    REPARTITION_BY_NUM (`repartition(n, cols)`: the user's number, never coalesced)."""
 
     NODE = "Exchange"
+    COALESCIBLE = ("ENSURE_REQUIREMENTS", "REPARTITION_BY_COL")  # CoalesceShufflePartitions.supportedShuffleOrigins
 
-    def __init__(self, keys: list[Attr], num_partitions: int, child: SparkPlan, plan_id: int,
-                 key_space=None, unique_keys: bool = False):
+    def __init__(self, keys: list, num_partitions: int, child: SparkPlan, plan_id: int,
+                 key_space=None, unique_keys: bool = False, origin: str = "ENSURE_REQUIREMENTS"):
         super().__init__([child])
         self.keys = keys
         self.num_partitions = num_partitions
         self.plan_id = plan_id
         self.key_space = key_space  # KeySpace (cost model: partition sizes)
         self.unique_keys = unique_keys
+        self.origin = origin
 
     def partitioning(self) -> str:
         return f"hashpartitioning({', '.join(str(k) for k in self.keys)}, {self.num_partitions})"
 
     def arg_string(self) -> str:
-        return f"{self.partitioning()}, ENSURE_REQUIREMENTS, [plan_id={self.plan_id}]"
+        return f"{self.partitioning()}, {self.origin}, [plan_id={self.plan_id}]"
 
     def metric_defs(self):
         return _m(("dataSize", "data size", SIZE), ("numPartitions", "number of partitions", SUM)) \
@@ -661,7 +665,7 @@ class DataWritingCommand(SparkPlan):
 
     def arg_string(self) -> str:
         c = self.cmd
-        parts = ", ".join(f'"{a.name}"' for a in c.partition_columns)
+        parts = ",".join(f'"{a.name}"' for a in c.partition_columns)  # a JSON array: ["dt","country"] (3.5.9)
         return (f"{c.output_path}, false, {bracket(c.partition_columns)}, Parquet, "
                 f"[__partition_columns=[{parts}], path={c.path_option}], {c.mode}, {bracket(c.output_columns)}")
 

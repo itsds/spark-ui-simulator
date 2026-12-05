@@ -251,6 +251,13 @@ scan's `metadata time` is only the index's lookup); the scan packs files into sp
 (`model/files.py`), and each file a task opens costs an open, its footer (`HdfsFile.footer`) and a reader's
 set-up; every map task writes a block per reduce partition. The per-file cost is a lower bound (ADR-053).
 
+A write partitioned by a second column (`WriteSink.partition_dirs`, Scenario 15) writes one file per directory each
+task holds (ADR-054): a task reading a shuffle hash-partitioned on the partition columns holds the values Murmur3
+puts in its reducers (`repartition(cols)`, shuffle origin `REPARTITION_BY_COL`; AQE coalesces it, never
+`REPARTITION_BY_NUM`), any other task a sample of the day. Every file after a task's first costs a Parquet writer
+and an HDFS create; `maxRecordsPerFile` splits a directory's rows into `.c000`, `.c001`, ...; the driver's job
+commit costs per file.
+
 ## The portal and the one-command stack (built in Phase 7)
 
 ```

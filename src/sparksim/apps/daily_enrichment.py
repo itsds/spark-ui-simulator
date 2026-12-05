@@ -75,7 +75,7 @@ import datetime as _dt
 from dataclasses import replace
 
 from ..engine.runtime import InputDataset, TablePartition
-from ..model.workload import KeySpace, WriteSink
+from ..model.workload import HotKey, KeySpace, WriteSink
 from ..sql.dataframe import Column, SparkSession, SqlQuery, Table, agg
 from ..sql.expr import Func, Lit, Not
 from .base import Params, Workload
@@ -115,6 +115,13 @@ NEXT_DAY_LANDED = 0.065
 HOURLY_TRAFFIC = (0.034, 0.031, 0.024, 0.018, 0.015, 0.016, 0.023, 0.032, 0.040, 0.045, 0.047, 0.048,
                   0.049, 0.048, 0.047, 0.047, 0.049, 0.053, 0.059, 0.064, 0.066, 0.060, 0.050, 0.035)
 assert abs(sum(HOURLY_TRAFFIC) - 1.0) < 1e-9 and abs(HOURLY_TRAFFIC[0] + HOURLY_TRAFFIC[1] - NEXT_DAY_LANDED) < 1e-9
+# The shop an event comes from (`country`: de.shop, fr.shop, ...): 25 country shops [norm: a European fashion
+# retailer, the home market a quarter of the traffic]. Their shares of a day's events.
+COUNTRIES = (("DE", .232), ("GB", .121), ("FR", .099), ("NL", .069), ("IT", .064), ("ES", .059), ("PL", .054),
+             ("AT", .041), ("BE", .035), ("CH", .034), ("SE", .030), ("DK", .025), ("CZ", .020), ("IE", .018),
+             ("NO", .016), ("FI", .014), ("PT", .013), ("HU", .011), ("RO", .010), ("SK", .008), ("SI", .006),
+             ("HR", .006), ("LT", .005), ("LV", .005), ("EE", .005))
+assert abs(sum(s for _, s in COUNTRIES) - 1.0) < 1e-9
 UDF_JAR = (f"{NN}/shared/udf/dp-udfs-2.3.1.jar", 18_452_771)
 # the vendor's IP intelligence database (city, ISP, proxy flags; IPv4 + IPv6), Q4 release: 2.0 GiB
 GEO_DB = (f"{NN}/shared/geo/ip-intel-2026q4.mmdb", 2_143_289_344)
@@ -157,6 +164,9 @@ _ENRICHED_TAIL = (
     C("campaign", "string", 6, 0.9), C("page_type", "string", 9, 0.5), C("funnel_step", "int", pq=0.3),
     C("segment", "string", 8, 0.4), C("loyalty_tier", "string", 6, 0.3), C("home_country", "string", 2, 0.3))
 ENRICHED = Table(ENRICHED_ROOT, _ENRICHED_COLS + _ENRICHED_TAIL, (C("dt", "date"),))
+# from release 2.6: partitionBy("dt", "country"); a partition column is not stored in the files
+ENRICHED_BY_COUNTRY = Table(ENRICHED_ROOT, tuple(c for c in _ENRICHED_COLS + _ENRICHED_TAIL if c.name != "country"),
+                            (C("dt", "date"), C("country", "string", 2)))
 # from release 2.4: geo_city after campaign (the select's order)
 ENRICHED_GEO = Table(ENRICHED_ROOT, _ENRICHED_COLS + _ENRICHED_TAIL[:1] + (C("geo_city", "string", 9, 1.2),)
                      + _ENRICHED_TAIL[1:], (C("dt", "date"),))
@@ -184,6 +194,24 @@ def event_day_share(events: InputDataset, day: str) -> dict[str, float]:
     return out
 
 
+WRITE_LAYOUTS = ("dt", "dt_country", "dt_country_repartition", "dt_country_salted")
+_W = '.write.mode("overwrite").partitionBy({}).parquet(f"{{WH}}/analytics.db/events_enriched")'
+WRITE_SOURCE = {"dt": "enriched" + _W.format('"dt"'), "dt_country": "enriched" + _W.format('"dt", "country"'),
+                "dt_country_repartition": 'enriched.repartition("dt", "country")' + _W.format('"dt", "country"'),
+                "dt_country_salted": 'enriched.repartition("dt", "country", salt)' + _W.format('"dt", "country"')}
+
+
+def country_keys(dt: str, salts: int = 0) -> KeySpace:
+    """The values the write's `repartition` hashes: (dt, country), or (dt, country, salt) with each country's rows
+    spread evenly over `salts` values of `pmod(hash(event_id), salts)`. Every value is placed explicitly (it lands
+    in the partition Spark's Murmur3 gives it)."""
+    if not salts:
+        return KeySpace("dt,country", distinct=len(COUNTRIES), freq_cv=0.0, dtypes=("date", "string"),
+                        hot=tuple(HotKey((dt, c), share) for c, share in COUNTRIES))
+    return KeySpace("dt,country,salt", distinct=len(COUNTRIES) * salts, freq_cv=0.0, dtypes=("date", "string", "int"),
+                    hot=tuple(HotKey((dt, c, i), share / salts) for c, share in COUNTRIES for i in range(salts)))
+
+
 def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     dt = p["dt"]
     customer = data["events"].keys["customer_id"]
@@ -194,6 +222,9 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
         raise ValueError("customers_current: the customer table has no is_current column")
 
     events_table = data["events"].table or EVENTS  # its files' column sizes (fault small_files)
+    layout = p["write_layout"]
+    if layout not in WRITE_LAYOUTS:
+        raise ValueError(f"write_layout: {layout!r} is not one of {WRITE_LAYOUTS}")
 
     def enrich(spark: SparkSession):
         if not by_event_date:
@@ -234,11 +265,27 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
                     .join(current.select(*(customers[c] for c in ("customer_id", "segment", "loyalty_tier",
                                                                   "home_country"))),
                           "customer_id", match=0.985, key_space=customer, right_key_space=current_dim))
-        table = ENRICHED_GEO if p["geo_udf"] else ENRICHED
-        return enriched.write_parquet(ENRICHED_ROOT, ["dt"], WriteSink(f"{ENRICHED_ROOT}/dt={dt}",
-                                                                       table.file_bytes_per_row))
+        if layout == "dt":
+            table = ENRICHED_GEO if p["geo_udf"] else ENRICHED
+            return enriched.write_parquet(ENRICHED_ROOT, ["dt"], WriteSink(f"{ENRICHED_ROOT}/dt={dt}",
+                                                                           table.file_bytes_per_row))
+        out = enriched
+        if layout == "dt_country_repartition":  # release 2.6: one task per country, one file per country
+            out = enriched.repartition("dt", "country", key_space=country_keys(dt))
+        elif layout == "dt_country_salted":  # the fix: each country spread over `salts` tasks
+            k = p["salts"]
+            salt = Func("pmod", (Func("hash", (enriched["event_id"], Lit(42, "int")), "int"), Lit(k, "int")), "int")
+            out = enriched.repartition("dt", "country", salt, key_space=country_keys(dt, k))
+        dirs = tuple((f"country={c}", (dt, c), share) for c, share in COUNTRIES)
+        sink = WriteSink(f"{ENRICHED_ROOT}/dt={dt}", ENRICHED_BY_COUNTRY.file_bytes_per_row, partition_dirs=dirs,
+                         partition_key=("dt", "country"))
+        return out.write_parquet(ENRICHED_ROOT, ["dt", "country"], sink)
 
-    enriched_table = ENRICHED_GEO if p["geo_udf"] else ENRICHED
+    enriched_table = ENRICHED if layout == "dt" else ENRICHED_BY_COUNTRY
+    if p["geo_udf"]:
+        if layout != "dt":
+            raise ValueError("write_layout: the geo_city column is only modelled with partitionBy('dt')")
+        enriched_table = ENRICHED_GEO
 
     def funnel(spark: SparkSession):
         e = spark.read(enriched_table, f"{ENRICHED_ROOT}/dt={dt}")
@@ -259,7 +306,7 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     return (
         SqlQuery(f"events_enriched dt={dt}: web events + page catalog (broadcast) + customers (sort-merge join)",
                  enrich, think_ms=(2_400, 4_200), source_line=(61 if p["geo_udf"] else 54) + shift,
-                 source='enriched.write.mode("overwrite").partitionBy("dt").parquet(f"{WH}/analytics.db/events_enriched")'),
+                 source=WRITE_SOURCE[p["write_layout"]]),
         SqlQuery(f"daily_funnel dt={dt}: events by page type, funnel step, device, country", funnel,
                  source_line=(69 if p["geo_udf"] else 62) + shift,
                  source='daily.write.mode("overwrite").partitionBy("dt").parquet(f"{WH}/analytics.db/daily_funnel")'),
@@ -308,7 +355,10 @@ WORKLOAD = Workload(
     # events_read: the day's partition directory (default), or the table root filtered on the event date
     # (DATA-4398, 2026-10-20), optionally pruned on dt first (the fix)
     # customers_current: keep only the current version of each customer (`is_current`, a history's column)
+    # write_layout: partitionBy("dt") (default); release 2.6's partitionBy("dt", "country") after
+    # repartition("dt", "country") ("dt_country_repartition"), without the repartition ("dt_country"), or with a
+    # salt column in the repartition (`salts` values of pmod(hash(event_id), salts): "dt_country_salted")
     params={"dt": "2026-11-02", "broadcast_hint": True, "geo_udf": False, "geo_reader": "per_task",
-            "events_read": "partition_path", "customers_current": False},
+            "events_read": "partition_path", "customers_current": False, "write_layout": "dt", "salts": 32},
     dist_resources=lambda p: (UDF_JAR, GEO_DB) if p["geo_udf"] else (),
 )

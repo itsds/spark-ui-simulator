@@ -1,0 +1,62 @@
+# Scenario 15: release 2.6 partitions events_enriched by country, and one task writes Germany.
+# BI-3107 asked for per-country dashboards ("each country manager's dashboards should read only their country").
+# Release 2.6 (deployed 2026-12-01 14:20) writes events_enriched with partitionBy("dt", "country"), and the
+# developer, knowing that partitionBy writes one file per task per value (2,400 tasks x 25 shop countries =
+# 60,000 files a day), added repartition("dt", "country") first: "one file per country". `country` is the shop an
+# event comes from: 25 values, and the home market DE has 23 % of the traffic. Hash-partitioning on 25 values
+# leaves 2,375 of the 2,400 reducers empty; AQE coalesces them into 25 write tasks, one per country, and the one
+# with DE sorts and writes 941 million rows alone.
+# Checked on real Spark 3.5.9 (reference/local/skewed_output.txt): Exchange hashpartitioning(dt, country, n),
+# REPARTITION_BY_COL; AQEShuffleRead coalesced; Sort [dt ASC NULLS FIRST, country ASC NULLS FIRST] before the
+# write; one file per (task, directory), `part-<task>-<job uuid>.c000`, maxRecordsPerFile splitting into .c001...
+# Schema: src/sparksim/scenario/schema.py. Generate: uv run sparksim generate 15-skewed-output
+id: 15-skewed-output
+title: "One task writes Germany"
+difficulty: medium
+topics: [output skew, repartition, partitionBy, dynamic partitions, small files, AQE coalescing, SQL tab,
+         task skew, job commit]
+summary: >-
+  The night after release 2.6 the clickstream enrichment ran for almost an hour and a half instead of 5.5 minutes,
+  and the 03:00 dashboards were stale. The write stage sat at 24 of 25 tasks for over an hour. The release only
+  changed how the output is partitioned. Find out what the last task is doing, why there are 25 tasks, and how to
+  write this table by country without it.
+
+job:                                          # the same job and cluster as 00
+  workload: clickstream_enrichment
+  app_name: clickstream-daily-enrichment
+  user: svc_analytics
+  queue: etl
+  cluster:
+    cluster_timestamp: 1791902144377          # the active RM (rm1) started 2026-10-13 14:35 UTC
+    rm_standby_hosts: [rm2.hadoop.prod.internal]
+    rm_cluster_id: yarn-prod
+    rm_epoch: 23
+  executors: {instances: 40, cores: 4, memory: 16g, driver_memory: 8g, driver_cores: 2}
+  conf:                                       # the Airflow task's spark-submit
+    spark.yarn.queue: etl
+    spark.dynamicAllocation.enabled: false
+    spark.sql.shuffle.partitions: 2400
+    spark.sql.files.maxPartitionBytes: 256m
+    spark.sql.sources.partitionOverwriteMode: dynamic
+    spark.serializer: org.apache.spark.serializer.KryoSerializer
+    spark.sql.adaptive.skewJoin.enabled: false
+
+runs:
+  last_good:
+    label: "Last good run: 2026-12-01 (dt=2026-11-30)"
+    app_seq: 53240
+    seed: 20261130
+    started_at: "2026-12-01T02:10:06.418Z"
+    params: {dt: "2026-11-30"}
+    # Release 2.5: partitionBy("dt"), one file per write task (dt=2026-11-30 was Cyber Monday)
+  incident:
+    label: "Incident run: 2026-12-02 (dt=2026-12-01)"
+    app_seq: 53419
+    seed: 20261201
+    started_at: "2026-12-02T02:10:06.977Z"
+    # Release 2.6 (BI-3107, deployed 2026-12-01 14:20):
+    #   (enriched.repartition("dt", "country")      # "one file per country instead of 60,000 a day"
+    #            .write.mode("overwrite").partitionBy("dt", "country")
+    #            .parquet(f"{WH}/analytics.db/events_enriched"))
+    # The cause is the code; no fault is injected.
+    params: {dt: "2026-12-01", write_layout: dt_country_repartition}

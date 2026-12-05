@@ -203,7 +203,12 @@ class ShuffleSink:
 
 @dataclass(frozen=True)
 class WriteSink:
-    """`df.write.partitionBy(...).parquet(path)`: one file per task per partition value."""
+    """`df.write.partitionBy(...).parquet(path)`: one file per task per partition value.
+
+    `path` is the directory of the first partition column's value (the run's `dt=` directory). A second partition
+    column (`partitionBy("dt", "country")`) adds `partition_dirs`: its directories under `path`, the key of each
+    (the values of `partition_key`, the partition columns) and its share of the rows. A write task then writes one
+    file per directory its rows fall in (`FileFormatDataWriter`'s dynamic partition writer)."""
 
     path: str  # target table directory (the partition directory the job writes)
     bytes_per_row: float  # Parquet (snappy) bytes per output row
@@ -211,6 +216,8 @@ class WriteSink:
     # Compressed row-group size: parquet.block.size (128 MiB of buffered rows) after encoding + snappy.
     row_group_bytes: int = 48 * 1024 * 1024
     node: object = field(default=None, compare=False)  # DataWritingCommand
+    partition_dirs: tuple[tuple[str, tuple, float], ...] = ()  # (directory, partition values, share of the rows)
+    partition_key: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -55,7 +55,7 @@ Target: **Apache Spark 3.5.9 on YARN** (cluster mode, Hadoop 3.x).
 | 12 | Fetch failure / stage retry ✅ [`scenarios/12-fetch-failure-stage-retry`](scenarios/12-fetch-failure-stage-retry/ticket.md) |
 | 13 | Missing cache / recomputation |
 | 14 | YARN queue starvation |
-| 15 | Skewed / small-file output |
+| 15 | Skewed / small-file output ✅ [`scenarios/15-skewed-output`](scenarios/15-skewed-output/ticket.md) |
 | ★ | Multi-cause capstones |
 
 Each scenario has an incident ticket, progressive hints and a solution with the
@@ -176,7 +176,7 @@ uv run scripts/event_inventory.py    # regenerates docs/event-log-schema.md
 Phases 0–9 are done (see [`docs/ROADMAP.md`](docs/ROADMAP.md)): the simulator, YARN realism, the
 scenario DSL with fault injection, Scenarios 00 and 01, the portal and the one-command start, Scenario 02,
 and speculative execution with Scenario 09. Phase 10+, the rest of the scenario library, is under way (one
-scenario per session): Scenarios 05, 03, 12, 06, 07 and 04 are done.
+scenario per session): Scenarios 05, 03, 12, 06, 07, 04 and 15 are done.
 
 ## Docs
 

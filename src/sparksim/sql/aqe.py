@@ -158,6 +158,8 @@ class AdaptiveExecution:
         leaves = [n for n in plan.walk() if isinstance(n, QueryStage) and not n.broadcast]
         if not leaves:
             return plan
+        if any(getattr(s.plan, "origin", "ENSURE_REQUIREMENTS") not in ShuffleExchange.COALESCIBLE for s in leaves):
+            return plan  # e.g. repartition(n, cols): the user's number of partitions stays
         ranges = self.coalescer(leaves)
         if ranges is None:
             return plan

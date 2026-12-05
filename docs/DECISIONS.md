@@ -1125,3 +1125,71 @@ Append new decisions at the bottom. Don't rewrite old ones; supersede them.
 - **Consequences:** a re-calibration session (backlog): measure the open cost on a multi-node HDFS with warm
   executors (a reference job reading ~20,000 files of 1–2 MB), split it into NameNode RPC, DataNode connect,
   footer read and reader set-up CPU, then re-baseline all scenarios.
+
+## ADR-054 — Repartition and dynamic partition writes, checked against a local Spark 3.5.9 run
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** Scenario 15 needs `repartition(cols)` before a write partitioned by a second, low-cardinality
+  column. The simulator had no repartition, and its write tasks wrote exactly one file each. A local PySpark 3.5.9
+  run wrote the same 2,000,000 enriched rows (the production schema, an events x customers sort-merge join, 200
+  countries, the biggest 19 %) in seven ways (`reference/local/skewed_output.py`, output in `skewed_output.txt`):
+  - `partitionBy("dt", "country")` straight after the join writes a file per task per country (9,590 files from
+    48 tasks), sorted by the partition columns first (`Sort [dt ASC NULLS FIRST, country ASC NULLS FIRST]`), with
+    twice the bytes and an 80x longer job commit than one directory of 48 files;
+  - `repartition("dt", "country")` plans `Exchange hashpartitioning(dt, country, n), REPARTITION_BY_COL`; AQE
+    coalesces it (`AQEShuffleRead coalesced`); every country's rows end up in one task (19.1 % in the biggest);
+    one file per country. `repartition(192, ...)` is `REPARTITION_BY_NUM`: not coalesced, 69 of 192 tasks empty;
+  - `spark.sql.files.maxRecordsPerFile` splits one task's directory into `.c000`, `.c001`, ... (the dynamic
+    partition writer's bucket-style counter; unpartitioned writes name `-c000`);
+  - `SELECT /*+ REBALANCE(dt, country) */` plans `REBALANCE_PARTITIONS_BY_COL`; AQE splits the big partitions
+    (`AQEShuffleRead coalesced and skewed`, 11 partitions into 35 splits), the biggest task 3.2 %. PySpark can't
+    pass columns to `DataFrame.hint` (strings are rejected by the hint, `Column`s by PySpark), so it goes through
+    SQL;
+  - a salt (`pmod(hash(event_id), 8)`) in the repartition: `hashpartitioning(dt, country, pmod(hash(event_id,
+    42), 8), n)`, the biggest task 5 %, 1,454 files;
+  - each file after a task's first cost 13–15 ms of task time and ~5.1 KB of output;
+  - reading the day back with basePath lists 200 `country=` directories in a Spark job ("Listing leaf files and
+    directories for 200 paths", 200 tasks, outside any SQL execution): more than
+    `parallelPartitionDiscovery.threshold` (32).
+- **Decision:**
+  - DSL and planner: `DataFrame.repartition(*cols, key_space=, num_partitions=)` (columns or expressions);
+    `ShuffleExchange.origin` (`ENSURE_REQUIREMENTS`, `REPARTITION_BY_COL`, `REPARTITION_BY_NUM`) in its explain
+    arguments; AQE's coalescing only when every shuffle a stage reads has a supported origin. `__partition_columns`
+    prints as Spark's JSON array (`["dt","country"]`).
+  - Writes: `WriteSink.partition_dirs` (directory, partition values, share) and `partition_key`. A task's files are
+    the directories its rows fall in: the values its reducers hold when it reads a shuffle on (a superset of) the
+    partition columns whose every value is placed (`KeySpace.hot` summing to 1), otherwise a multinomial sample
+    of the day; split at `maxRecordsPerFile`. Every file after the first costs `PARQUET_WRITER_OPEN_NS` (14.5 ms
+    of CPU [ref]) and `HDFS_CREATE_MS` (10 ms [norm]) and adds `PARQUET_FILE_OVERHEAD_BYTES` (5.1 KB [ref]). The
+    write metrics count every file and directory; the job commit charges every file. A new Parquet writer logs its
+    lines per file; reader lines print every partition value (`[20788,DE]`).
+  - Data: 25 shop countries (`COUNTRIES`, the home market 23.2 % [norm]) instead of hundreds of visitor countries,
+    so a day's directory holds ≤ 32 partition directories and is listed serially, as Scenario 15's downstream reads
+    do. The parallel listing job is not modelled (it would need an RDD job outside SQL executions).
+- **Consequences:** every existing scenario's event log and container logs are byte-identical (00 and 03
+  regenerated and compared). Not modelled: AQE's skew splits (`REBALANCE`, also Scenario 01's skew join),
+  the parallel listing job, the extra per-partition rename of a dynamic overwrite's commit, per-file encoding
+  inflation of tiny output files (beyond the fixed overhead), `repartitionByRange`, bucketing.
+
+## ADR-055 — Scenario 15: `repartition("dt", "country")` before `partitionBy`
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** the backlog's 15 was "`repartition(low-cardinality col)` before write: the write stage takes
+  forever, downstream reads 40k files". The two halves are the two sides of one decision: partitioning a table by a
+  low-cardinality, skewed column either gives every task every value (many small files) or every value one task
+  (skew).
+- **Decision:** a code change as the cause (workload param `write_layout`), no fault. Release 2.6 (BI-3107,
+  deployed 2026-12-01 14:20) writes `events_enriched` with `repartition("dt", "country")` and
+  `partitionBy("dt", "country")`, "one file per country instead of 60,000 a day". Last good 2026-12-01 (app 53240,
+  dt=2026-11-30 Cyber Monday, 5.4 min); incident 2026-12-02 (app 53419, 1.5 h): 25 write tasks, Germany's
+  935 M rows (23.2 %) sorted (102 GiB spilled to disk) and written in 80 minutes, 25 files, the next query's
+  partial aggregation losing the files' customer clustering (61 M → 3.78 B rows). 14 evidence values
+  (`tests/test_scenario15_hs.py`). Verified: the salted repartition (`salts` = 32: 10.6 min, 796 files); more
+  executor memory (87 min), 4,800 shuffle partitions (86 min) and `maxRecordsPerFile` (91 min) don't help;
+  dropping the repartition writes 60,000 files and spends 5.5 minutes in the driver's job commit (12.5 min). The
+  `REBALANCE` hint is the solution's other fix, checked on real Spark only (ADR-054).
+- **Consequences:** the solution weighs the layout itself (row-group skipping on files sorted by country instead
+  of directories), the price of the extra shuffle, and review / CI checks on a column's cardinality and skew. The
+  dates follow Scenario 04's (2026-11-25).
