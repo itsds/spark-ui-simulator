@@ -8,6 +8,9 @@
 | `duplicate_keys`  | a dimension's rows per key (`KeySpace.rows_per_   | its files and rows; a join's output rows    |
 |                   | key`, `rows_per_match`), its files, its schema    | per matched row, everything downstream of   |
 |                   | (appended columns)                                | the join (sorts, writes, later reads)       |
+| `small_files`     | how a dataset's day was written: a streaming      | splits (bin packing), scan tasks, files per |
+|                   | sink's micro-batches of small files (their sizes, | task, file opens, footers, listing time,    |
+|                   | names, footers, per-column encoding)              | map outputs and shuffle blocks downstream   |
 | `config`          | the Spark properties the run is submitted with    | whatever the engine derives from them:      |
 |                   | (executor sizing keys change the containers)      | partitions, join strategy, AQE, memory ...  |
 | `slow_node`       | one NodeManager host's CPU, disk and NIC speed    | every task on executors of that host        |
@@ -26,7 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ..engine.runtime import ExecutorKill, InputDataset, Preemption
+from ..engine.runtime import ExecutorKill, InputDataset, Preemption, StreamingLayout
 from ..model.cluster import ClusterSpec, ExecutorSizing, HostFault
 from ..model.workload import HotKey
 from .schema import (
@@ -36,6 +39,7 @@ from .schema import (
     KeySkew,
     MemoryPressure,
     SlowNode,
+    SmallFiles,
     YarnPreemption,
     duration_ms,
     size_mb,
@@ -78,6 +82,8 @@ def apply_fault(setup: RunSetup, f) -> None:
         _key_skew(setup, f)
     elif isinstance(f, DuplicateKeys):
         _duplicate_keys(setup, f)
+    elif isinstance(f, SmallFiles):
+        _small_files(setup, f)
     elif isinstance(f, ConfigFault):
         _config(setup, f)
     elif isinstance(f, SlowNode):
@@ -131,6 +137,28 @@ def _duplicate_keys(setup: RunSetup, f: DuplicateKeys) -> None:
     dup = replace(ks, rows_per_key=f.rows_per_key, rows_per_match=f.rows_per_match, freq_cv=f.spread)
     setup.datasets[f.dataset] = replace(ds, files=files, bytes_per_row=bpr, keys={**ds.keys, f.column: dup},
                                         added_columns=ds.added_columns + added)
+
+
+def _small_files(setup: RunSetup, f: SmallFiles) -> None:
+    ds = setup.datasets.get(f.dataset)
+    if ds is None:
+        raise ValueError(f"small_files: no dataset {f.dataset!r} (the workload has {sorted(setup.datasets)})")
+    if ds.partitions:
+        raise ValueError("small_files: a partitioned dataset's directories are not supported")
+    if ds.table is None or len(ds.hourly_traffic) != 24:
+        raise ValueError(f"small_files: the workload describes no table schema or hourly traffic for {f.dataset}")
+    names = {c.name for c in ds.table.columns}
+    unknown = sorted(set(f.column_bytes) - names)
+    if unknown:
+        raise ValueError(f"small_files: {f.dataset} has no column(s) {unknown}")
+    # the same rows as the usual day (its files x their mean size), encoded file by file
+    rows = round(ds.files * ds.mean_file_bytes / ds.bytes_per_row)
+    table = ds.table.with_column_bytes(tuple(f.column_bytes.items()))
+    bpr = table.file_bytes_per_row
+    files = f.batches * f.files_per_batch
+    setup.datasets[f.dataset] = replace(
+        ds, files=files, mean_file_bytes=round(rows * bpr / files) + f.footer_bytes, bytes_per_row=bpr,
+        table=table, stream=StreamingLayout(rows, f.batches, f.files_per_batch, f.footer_bytes))
 
 
 def _config(setup: RunSetup, f: ConfigFault) -> None:

@@ -1,0 +1,143 @@
+=== 3. the same rows as big and small Parquet files (pyarrow metadata)
+big: 3 files, 3 row groups, 1056000 rows, 356501394 bytes = 337.6 B/row; footers 19007 bytes = 6336 per file; column chunks 356329154 bytes
+small: 200 files, 200 row groups, 1056000 rows, 367371263 bytes = 347.9 B/row; footers 1233687 bytes = 6168 per file; column chunks 365790506 bytes
+column            big B/row  small B/row  ratio
+event_id               4.03         4.04   1.00
+event_ts               0.76         0.77   1.02
+session_id             4.17         4.19   1.00
+customer_id            5.93         5.94   1.00
+anonymous_id          36.48        36.51   1.00
+page_id                2.48         4.88   1.97
+event_type             0.50         0.54   1.07
+page_url              62.76        62.78   1.00
+referrer_url          12.51        12.59   1.01
+user_agent             1.63         5.96   3.66
+ip_address            10.25        10.33   1.01
+device                 0.25         0.27   1.06
+os                     0.38         0.40   1.05
+browser                0.38         0.40   1.06
+country                1.01         1.16   1.16
+region                 1.74         3.79   2.19
+is_bot                 0.10         0.11   1.14
+consent_flags          0.63         0.66   1.04
+experiment_ids         8.24         8.26   1.00
+payload              179.39       179.46   1.00
+revenue                0.31         0.36   1.15
+currency               0.50         0.53   1.04
+app_version            0.75         0.81   1.07
+ingest_ts              2.24         1.66   0.74
+enrichment's columns: big 82.30 B/row, small 85.04 B/row (1.033x); whole file: 1.030x
+
+=== 1. Structured Streaming: dropDuplicatesWithinWatermark + file sink partitioned by dt (3 micro-batches)
+spark.sql.shuffle.partitions = 200
+batch 0: 20000 input rows
+batch 1: 20000 input rows
+batch 2: 20000 input rows
+batch 3: 0 input rows
+_spark_metadata: ['0', '1', '2', '3']
+  0: header 'v1', 200 files, e.g. ['dt=2026-11-24', 'part-00000-9e4ce58a-1321-463e-af22-73d7427f01a0.c000.snappy.parquet']
+  1: header 'v1', 200 files, e.g. ['dt=2026-11-24', 'part-00000-d604d73d-7c1a-4fdd-bce8-81e55443ec3e.c000.snappy.parquet']
+  2: header 'v1', 200 files, e.g. ['dt=2026-11-24', 'part-00000-dfba44ef-2b55-48d6-a33a-83682b2f8326.c000.snappy.parquet']
+  3: header 'v1', 0 files, e.g. -
+dt=2026-11-24: 600 files (600 write job uuids), sizes 38942-60635 bytes, e.g. part-00000-9e4ce58a-1321-463e-af22-73d7427f01a0.c000.snappy.parquet, part-00199-fcdbfba6-cd22-4314-9f28-b36e03cee725.c000.snappy.parquet
+
+=== 2. reading the stream's output: the day's directory (basePath) vs the table root
+dt directory with basePath: 600 input files, Location: InMemoryFileIndex, 60000 rows
+table root: 600 input files, Location: MetadataLogFileIndex, 60000 rows
+
+=== 5. the same stream with .coalesce(8) after the dedup: files per micro-batch, state partitions
+executed plan (top down): Coalesce 8 <- StreamingDeduplicateWithinWatermark <- Exchange hashpartitioning <- EventTimeWatermark ingest_ts#1230: timestamp, 5 minutes <- LocalTableScan <empty>,
+batch 0: 20000 input rows, state operator dedupeWithinWatermark: 200 shuffle partitions, 20000 rows in state
+batch 1: 20000 input rows, state operator dedupeWithinWatermark: 200 shuffle partitions, 27296 rows in state
+batch 2: 20000 input rows, state operator dedupeWithinWatermark: 200 shuffle partitions, 27301 rows in state
+batch 3: 0 input rows, state operator dedupeWithinWatermark: 200 shuffle partitions, 7309 rows in state
+  0: 8 files
+  1: 8 files
+  2: 8 files
+  3: 0 files
+dt=2026-11-24: 24 files, e.g. part-00000-01755eaf-9d85-49b2-98d8-431eb59bda4e.c000.snappy.parquet, part-00007-6379890c-4cf7-41e4-a351-7efe8b253266.c000.snappy.parquet; state store partitions in the checkpoint: 200 (0 … 199)
+
+=== 4. the enrichment's events scan over both layouts (3 repetitions; times are local, page-cached)
+big #0: 4 tasks, files read per task [0, 1, 1, 1], run 1802 ms, CPU 1379 ms, deserialize 28 ms, input 88492000 bytes / 1056000 records
+    scan metrics: metadata time = 2, number of files read = 3, number of output rows = 1056000, scan time = 645, size of files read = 356501394
+    selected column chunks 86910431 bytes; input - chunks = 1581569 bytes = 527190 per file; footers 6336 per file
+small #0: 6 tasks, files read per task [0, 44, 44, 45, 45, 22], run 2039 ms, CPU 1525 ms, deserialize 10 ms, input 130848987 bytes / 1056000 records
+    scan metrics: metadata time = 0, number of files read = 200, number of output rows = 1056000, scan time = 1199, size of files read = 367371263
+    selected column chunks 89804571 bytes; input - chunks = 41044416 bytes = 205222 per file; footers 6168 per file
+big #1: 4 tasks, files read per task [0, 1, 1, 1], run 752 ms, CPU 683 ms, deserialize 9 ms, input 88492000 bytes / 1056000 records
+    scan metrics: metadata time = 0, number of files read = 3, number of output rows = 1056000, scan time = 203, size of files read = 356501394
+    selected column chunks 86910431 bytes; input - chunks = 1581569 bytes = 527190 per file; footers 6336 per file
+small #1: 6 tasks, files read per task [0, 44, 44, 45, 45, 22], run 1482 ms, CPU 1245 ms, deserialize 11 ms, input 130848987 bytes / 1056000 records
+    scan metrics: metadata time = 0, number of files read = 200, number of output rows = 1056000, scan time = 863, size of files read = 367371263
+    selected column chunks 89804571 bytes; input - chunks = 41044416 bytes = 205222 per file; footers 6168 per file
+big #2: 4 tasks, files read per task [0, 1, 1, 1], run 742 ms, CPU 679 ms, deserialize 7 ms, input 88492000 bytes / 1056000 records
+    scan metrics: metadata time = 0, number of files read = 3, number of output rows = 1056000, scan time = 169, size of files read = 356501394
+    selected column chunks 86910431 bytes; input - chunks = 1581569 bytes = 527190 per file; footers 6336 per file
+small #2: 6 tasks, files read per task [0, 44, 44, 45, 45, 22], run 1446 ms, CPU 1200 ms, deserialize 7 ms, input 130848987 bytes / 1056000 records
+    scan metrics: metadata time = 0, number of files read = 200, number of output rows = 1056000, scan time = 823, size of files read = 367371263
+    selected column chunks 89804571 bytes; input - chunks = 41044416 bytes = 205222 per file; footers 6168 per file
+
+=== INFO lines (driver.log): listing, planning, a few reader lines, streaming sink
+04:19:33.868 [main] WARN Utils: Your hostname, vm resolves to a loopback address: 127.0.0.1; using 192.0.2.2 instead (on interface eth0)
+04:19:33.871 [main] WARN Utils: Set SPARK_LOCAL_IP if you need to bind to another address
+04:19:34.222 [Thread-3] WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+04:20:18.425 [Thread-3] INFO FileFormatWriter: Start to commit write Job 60a11631-2881-4960-8b3b-589b5b2d96a1.
+04:20:18.435 [Thread-3] INFO FileFormatWriter: Write Job 60a11631-2881-4960-8b3b-589b5b2d96a1 committed. Elapsed time: 9 ms.
+04:20:18.436 [Thread-3] INFO FileFormatWriter: Finished processing stats for write job 60a11631-2881-4960-8b3b-589b5b2d96a1.
+04:20:57.781 [Thread-3] INFO FileFormatWriter: Start to commit write Job f81c680b-dec0-4c8b-a477-9c4df9efd82a.
+04:20:57.840 [Thread-3] INFO FileFormatWriter: Write Job f81c680b-dec0-4c8b-a477-9c4df9efd82a committed. Elapsed time: 58 ms.
+04:20:57.840 [Thread-3] INFO FileFormatWriter: Finished processing stats for write job f81c680b-dec0-4c8b-a477-9c4df9efd82a.
+04:20:57.906 [Thread-3] INFO InMemoryFileIndex: It took 8 ms to list leaf files for 1 paths.
+04:20:58.085 [Thread-3] INFO FileSourceStrategy: Pushed Filters: IsNotNull(is_bot),Not(EqualTo(is_bot,true))
+04:20:58.085 [Thread-3] INFO FileSourceStrategy: Post-Scan Filters: isnotnull(is_bot#164),NOT is_bot#164
+04:20:58.142 [Thread-3] INFO FileSourceScanExec: Planning scan with bin packing, max size: 184542153 bytes, open cost is considered as scanning 4194304 bytes.
+04:20:58.204 [Executor task launch worker for task 1.0 in stage 9.0 (TID 237)] INFO FileScanRDD: Reading File path: file://<dir>/big/part-00000-9ee19223-0206-491c-a0ae-325ed7275cbe-c000.snappy.parquet, range: 0-119011827, partition values: [empty row]
+04:20:58.204 [Executor task launch worker for task 0.0 in stage 9.0 (TID 236)] INFO FileScanRDD: Reading File path: file://<dir>/big/part-00002-9ee19223-0206-491c-a0ae-325ed7275cbe-c000.snappy.parquet, range: 0-119174962, partition values: [empty row]
+04:20:58.921 [Executor task launch worker for task 2.0 in stage 9.0 (TID 238)] INFO FileScanRDD: Reading File path: file://<dir>/big/part-00001-9ee19223-0206-491c-a0ae-325ed7275cbe-c000.snappy.parquet, range: 0-118314605, partition values: [empty row]
+04:20:59.243 [Thread-3] INFO InMemoryFileIndex: It took 21 ms to list leaf files for 1 paths.
+04:20:59.335 [Thread-3] INFO FileSourceStrategy: Pushed Filters: IsNotNull(is_bot),Not(EqualTo(is_bot,true))
+04:20:59.336 [Thread-3] INFO FileSourceStrategy: Post-Scan Filters: isnotnull(is_bot#234),NOT is_bot#234
+04:20:59.350 [Thread-3] INFO FileSourceScanExec: Planning scan with bin packing, max size: 268435456 bytes, open cost is considered as scanning 4194304 bytes.
+04:21:04.417 [Thread-3] INFO FileFormatWriter: Start to commit write Job de337b24-c9d7-4730-9ae6-f61ea791ec90.
+04:21:04.424 [Thread-3] INFO FileFormatWriter: Write Job de337b24-c9d7-4730-9ae6-f61ea791ec90 committed. Elapsed time: 7 ms.
+04:21:04.424 [Thread-3] INFO FileFormatWriter: Finished processing stats for write job de337b24-c9d7-4730-9ae6-f61ea791ec90.
+04:21:05.150 [Thread-3] INFO FileFormatWriter: Start to commit write Job b5e6935d-4c2d-42a0-8d9e-91a9e9d577d7.
+04:21:05.159 [Thread-3] INFO FileFormatWriter: Write Job b5e6935d-4c2d-42a0-8d9e-91a9e9d577d7 committed. Elapsed time: 8 ms.
+04:21:05.159 [Thread-3] INFO FileFormatWriter: Finished processing stats for write job b5e6935d-4c2d-42a0-8d9e-91a9e9d577d7.
+04:21:05.840 [Thread-3] INFO FileFormatWriter: Start to commit write Job 61651ee7-3048-4ba7-9c40-efaeaefebe76.
+04:21:05.846 [Thread-3] INFO FileFormatWriter: Write Job 61651ee7-3048-4ba7-9c40-efaeaefebe76 committed. Elapsed time: 6 ms.
+04:21:05.847 [Thread-3] INFO FileFormatWriter: Finished processing stats for write job 61651ee7-3048-4ba7-9c40-efaeaefebe76.
+04:21:05.926 [Thread-3] WARN ResolveWriteToStream: spark.sql.adaptive.enabled is not supported in streaming DataFrames/Datasets and will be disabled.
+04:21:06.139 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileSourceStrategy: Pushed Filters:
+04:21:06.139 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileSourceStrategy: Post-Scan Filters:
+04:21:06.163 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileSourceStrategy: Pushed Filters:
+04:21:06.163 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileSourceStrategy: Post-Scan Filters:
+04:21:13.228 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Start to commit write Job 608d681f-36a8-440c-a14a-8089faa25c8a.
+04:21:13.275 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO ManifestFileCommitProtocol: Committed batch 0
+04:21:13.275 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Write Job 608d681f-36a8-440c-a14a-8089faa25c8a committed. Elapsed time: 46 ms.
+04:21:13.276 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Finished processing stats for write job 608d681f-36a8-440c-a14a-8089faa25c8a.
+04:21:19.306 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Start to commit write Job 2bb6b808-e7ee-4666-b1fa-2ce7aeb5f027.
+04:21:19.338 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO ManifestFileCommitProtocol: Committed batch 1
+04:21:19.339 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Write Job 2bb6b808-e7ee-4666-b1fa-2ce7aeb5f027 committed. Elapsed time: 32 ms.
+04:21:19.339 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Finished processing stats for write job 2bb6b808-e7ee-4666-b1fa-2ce7aeb5f027.
+04:21:25.694 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Start to commit write Job c04d48fd-4851-4dda-abfb-ff2d5192521f.
+04:21:25.726 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Write Job c04d48fd-4851-4dda-abfb-ff2d5192521f committed. Elapsed time: 31 ms.
+04:21:25.726 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Finished processing stats for write job c04d48fd-4851-4dda-abfb-ff2d5192521f.
+04:21:30.050 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Start to commit write Job e16ac827-da95-47a3-9bad-52e5b63a4561.
+04:21:30.076 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Write Job e16ac827-da95-47a3-9bad-52e5b63a4561 committed. Elapsed time: 25 ms.
+04:21:30.076 [stream execution thread for [id = 4f4d79b9-854b-4208-9e58-be92411f7116, runId = 03457719-349d-4a1b-a074-c62be872256d]] INFO FileFormatWriter: Finished processing stats for write job e16ac827-da95-47a3-9bad-52e5b63a4561.
+04:21:30.709 [Thread-3] INFO MetadataLogFileIndex: Reading streaming file log from <dir>/stream/_spark_metadata
+04:21:31.148 [Thread-3] WARN ResolveWriteToStream: spark.sql.adaptive.enabled is not supported in streaming DataFrames/Datasets and will be disabled.
+04:21:34.928 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Start to commit write Job ae534bfa-2dd5-4ff2-af90-247709b78a7e.
+04:21:34.955 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Write Job ae534bfa-2dd5-4ff2-af90-247709b78a7e committed. Elapsed time: 27 ms.
+04:21:34.956 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Finished processing stats for write job ae534bfa-2dd5-4ff2-af90-247709b78a7e.
+04:21:38.487 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Start to commit write Job c3ec0226-9245-4ff7-b24e-e4c7d4b5c416.
+04:21:38.512 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Write Job c3ec0226-9245-4ff7-b24e-e4c7d4b5c416 committed. Elapsed time: 24 ms.
+04:21:38.512 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Finished processing stats for write job c3ec0226-9245-4ff7-b24e-e4c7d4b5c416.
+04:21:41.951 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Start to commit write Job d8f47845-4ffb-4286-a1a2-d0391f863b22.
+04:21:41.976 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Write Job d8f47845-4ffb-4286-a1a2-d0391f863b22 committed. Elapsed time: 25 ms.
+04:21:41.976 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Finished processing stats for write job d8f47845-4ffb-4286-a1a2-d0391f863b22.
+04:21:44.956 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Start to commit write Job d7cdc491-1659-448b-9890-0abee01d0040.
+04:21:44.980 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Write Job d7cdc491-1659-448b-9890-0abee01d0040 committed. Elapsed time: 24 ms.
+04:21:44.980 [stream execution thread for [id = 0ac92557-c13c-4e6e-a51c-6ba16c825de7, runId = 75367acf-054b-4928-8a16-91a3a3dba5d6]] INFO FileFormatWriter: Finished processing stats for write job d7cdc491-1659-448b-9890-0abee01d0040.
+(reader lines: 1821)

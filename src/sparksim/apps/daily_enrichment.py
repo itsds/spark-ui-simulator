@@ -110,6 +110,11 @@ ARRIVAL_LAG = (0.9862, 0.0121, 0.0013, 0.0002, 0.0001, 0.0001)
 # The ingestion lands hourly batches; when the job starts (02:10) the hours 00 and 01 of the next day are in,
 # 6.5 % of a day's traffic (night in Europe, evening in the Americas).
 NEXT_DAY_LANDED = 0.065
+# Share of a day's events per hour (UTC) [norm: a European e-commerce site with American traffic at night]:
+# the trough at 04:00, the peak in the European evening; hours 00 and 01 are NEXT_DAY_LANDED.
+HOURLY_TRAFFIC = (0.034, 0.031, 0.024, 0.018, 0.015, 0.016, 0.023, 0.032, 0.040, 0.045, 0.047, 0.048,
+                  0.049, 0.048, 0.047, 0.047, 0.049, 0.053, 0.059, 0.064, 0.066, 0.060, 0.050, 0.035)
+assert abs(sum(HOURLY_TRAFFIC) - 1.0) < 1e-9 and abs(HOURLY_TRAFFIC[0] + HOURLY_TRAFFIC[1] - NEXT_DAY_LANDED) < 1e-9
 UDF_JAR = (f"{NN}/shared/udf/dp-udfs-2.3.1.jar", 18_452_771)
 # the vendor's IP intelligence database (city, ISP, proxy flags; IPv4 + IPv6), Q4 release: 2.0 GiB
 GEO_DB = (f"{NN}/shared/geo/ip-intel-2026q4.mmdb", 2_143_289_344)
@@ -188,11 +193,13 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     if p["customers_current"] and not any(c[0] == "is_current" for c in data["customers"].added_columns):
         raise ValueError("customers_current: the customer table has no is_current column")
 
+    events_table = data["events"].table or EVENTS  # its files' column sizes (fault small_files)
+
     def enrich(spark: SparkSession):
         if not by_event_date:
-            events = spark.read(EVENTS, f"{EVENTS.root}/dt={dt}")
+            events = spark.read(events_table, f"{EVENTS.root}/dt={dt}")
         else:
-            events = spark.read(EVENTS)
+            events = spark.read(events_table)
             if p["events_read"] == "event_date_pruned":  # the fix: prune on the partition column first
                 events = events.where(events["dt"].ge(Lit(dt, "date")) & events["dt"].le(Lit(_day(dt, 1), "date")))
             events = events.with_column("dt", events["event_ts"].cast("date"))  # F.to_date("event_ts")
@@ -271,7 +278,8 @@ def datasets(p: Params) -> dict[str, InputDataset]:
     dt = p["dt"]
     events = InputDataset(f"{EVENTS.root}/dt={dt}", files=4_300, mean_file_bytes=285 * MiB,
                           file_size_sigma=0.22, bytes_per_row=EVENTS.file_bytes_per_row,
-                          keys={"customer_id": CUSTOMER, "page_id": PAGE})
+                          keys={"customer_id": CUSTOMER, "page_id": PAGE}, table=EVENTS,
+                          hourly_traffic=HOURLY_TRAFFIC)
     if p["events_read"] != "partition_path":
         days = [dt] + [_day(dt, -k) for k in range(EVENTS_RETENTION_DAYS - 1, 0, -1)]
         parts = tuple(TablePartition(d, round(_traffic(d) / _traffic(dt), 3)) for d in days) + (

@@ -44,7 +44,7 @@ Target: **Apache Spark 3.5.9 on YARN** (cluster mode, Hadoop 3.x).
 | 01 | Join-key skew ✅ [`scenarios/01-join-skew`](scenarios/01-join-skew/ticket.md) |
 | 02 | Too few shuffle partitions → spill ✅ [`scenarios/02-shuffle-partitions-spill`](scenarios/02-shuffle-partitions-spill/ticket.md) |
 | 03 | YARN memoryOverhead container kills ✅ [`scenarios/03-memory-overhead-kills`](scenarios/03-memory-overhead-kills/ticket.md) |
-| 04 | Small files / tiny tasks |
+| 04 | Small files ✅ [`scenarios/04-small-files`](scenarios/04-small-files/ticket.md) |
 | 05 | Missed broadcast join ✅ [`scenarios/05-missed-broadcast-join`](scenarios/05-missed-broadcast-join/ticket.md) |
 | 06 | Partition pruning failure ✅ [`scenarios/06-partition-pruning-failure`](scenarios/06-partition-pruning-failure/ticket.md) |
 | 07 | Exploding join (duplicate keys) ✅ [`scenarios/07-exploding-join`](scenarios/07-exploding-join/ticket.md) |
@@ -176,7 +176,7 @@ uv run scripts/event_inventory.py    # regenerates docs/event-log-schema.md
 Phases 0–9 are done (see [`docs/ROADMAP.md`](docs/ROADMAP.md)): the simulator, YARN realism, the
 scenario DSL with fault injection, Scenarios 00 and 01, the portal and the one-command start, Scenario 02,
 and speculative execution with Scenario 09. Phase 10+, the rest of the scenario library, is under way (one
-scenario per session): Scenarios 05, 03, 12, 06 and 07 are done.
+scenario per session): Scenarios 05, 03, 12, 06, 07 and 04 are done.
 
 ## Docs
 

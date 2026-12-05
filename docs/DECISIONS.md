@@ -1024,3 +1024,101 @@ Append new decisions at the bottom. Don't rewrite old ones; supersede them.
 - **Consequences:** the solution covers the data repair (three partitions to rewrite, other consumers of the table),
   a contract for the table's grain and a cardinality check in the job. The incident's event log is 103 MB (15,836
   tasks). The dates fit between Scenarios 01 and 12 (2026-11-04 / 2026-11-09).
+
+## ADR-051 — Small files and streaming-sink datasets, checked against a local Spark 3.5.9 run
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** Scenario 04 needs a day of the events table landed as hundreds of thousands of small files, and the
+  roadmap asked to check the event log size and the History Server's heap for it. What real Spark does was checked
+  first with a local PySpark 3.5.9 run over synthetic rows with the production schema of `web.db/events`
+  (`reference/local/small_files.py`, output in `small_files.txt`):
+  - a `withWatermark(...).dropDuplicatesWithinWatermark(["event_id"])` stream into a Parquet file sink
+    partitioned by `dt` writes **200 files per micro-batch** (the stateful operator's shuffle has
+    `spark.sql.shuffle.partitions` partitions, recorded in the checkpoint). They are named
+    `part-<partition>-<random uuid>.c000.snappy.parquet` (`ManifestFileCommitProtocol`: a uuid per file), with one
+    `v1` log file per batch in `_spark_metadata` at the table root. A batch `FileFormatWriter` names its files
+    `part-<task>-<job uuid>-c000.snappy.parquet` (one uuid per write job, a dash before `c000`): the simulator
+    wrote `.c000` for those;
+  - reading the `dt=` directory with `basePath` uses an `InMemoryFileIndex` (a listing); reading the table root
+    uses the sink's log (`MetadataLogFileIndex`);
+  - the same 1,056,000 rows as 3 files and as 200 files: 337.6 → 347.9 Parquet bytes per row. Per column the small
+    files are up to 3.66x bigger (`user_agent`; `region` 2.19x, `page_id` 1.97x, `country` 1.16x): a dictionary per
+    file. Footers are 6,168 B for a one-row-group file of the 24 columns. The enrichment's columns: +3.3 %;
+  - the scan packs small files by size + `openCostInBytes` (200 files → tasks of 44–45 files), not one task per
+    file; the scan's `metadata time` is 0–4 ms: it is `FileSourceScanExec.selectedPartitions` (the index's
+    `listFiles` over statuses already cached), not the listing, which `spark.read` does and logs as
+    `It took N ms to list leaf files`;
+  - the same stream with `.coalesce(8)` after the dedup writes 8 files per batch, and the state store keeps the
+    checkpoint's 200 partitions (`Coalesce 8 <- StreamingDeduplicateWithinWatermark <- Exchange`).
+- **Decision:**
+  - Fault `small_files` (`dataset`, `writer: streaming`, `batches`, `files_per_batch`, `footer_bytes`,
+    `column_bytes`): the same rows as the usual day, re-encoded with the given Parquet bytes per row for the columns
+    that differ (`Table.with_column_bytes`, so the queries' read fractions follow), laid out by
+    `Hdfs.create_streaming_dataset` (`InputDataset.stream` = `StreamingLayout`). Each micro-batch's volume follows
+    the hour's share of the day (`InputDataset.hourly_traffic`, the workload's 24 shares) with 8 % lognormal noise.
+    Its files split it evenly (2 % noise), one row group and one HDFS block each, with a footer of ~`footer_bytes`,
+    named from a substream of their own. Refused on a partitioned dataset, a dataset without a table schema or
+    hourly traffic, and unknown columns.
+  - `HdfsFile.footer` (0 = not described). A split reads `footer + 8` bytes of footer when it is described
+    (`cost.model.footer_read`), `PARQUET_FOOTER_READ` (48 KiB) otherwise: every existing dataset is unchanged.
+  - The scan's `metadata time` is `FILE_INDEX_LIST_FILES_MS` + `FILE_INDEX_LIST_FILES_MS_PER_FILE` × files [ref]
+    (the same random draw as before). It used to be the listing time (`FILE_LISTING_MS_PER_FILE` × files), which
+    stays in the planning gap and the driver's `It took N ms` line.
+  - Batch-written files are named `-c000`.
+  - `MAX_DIRECTORY_ITEMS` = 1,048,576 (`dfs.namenode.fs-limits.max-directory-items`): `Hdfs` refuses a create past
+    it, as the NameNode does (`MaxDirectoryItemsExceededException`).
+  - `slots=True` on `HdfsFile`, `Block`, `RowGroup` and `PartitionedFile`: the incident's 864,000 files simulate in
+    32 s and 3.4 GB of RSS.
+- **Consequences:** the other scenarios' event logs differ only in the scans' `metadata time` (Scenario 06's
+  2,019 ms is now 15 ms), and their container logs only in the batch files' names (`-c000`). No evidence value,
+  hint or test quotes either; no timing changed. Scenario 04's incident log is 142 MB (23,158 tasks), and the
+  History Server replays it with its default 1 GiB heap. Not modelled: the sink's `_spark_metadata` log and readers
+  of a table root through it, empty micro-batches, the stream's own checkpoint files.
+
+## ADR-052 — Scenario 04: the events arrive from a streaming sink, 864,000 files a day
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** the backlog's 04 was "small files / tiny tasks: an input of ~120k small files". The interview
+  question: how small files show in the UI, why the split settings don't fix them, and where the fix belongs.
+  One task per file (the RDD API, Hive SerDe tables) is not how a DataFrame Parquet scan reads small files: it packs
+  them (ADR-051), so the tasks are file-heavy rather than tiny.
+- **Decision:** an upstream writer change as the cause, no code change, fault `small_files`. INGEST-812 (live
+  2026-11-24 00:00 UTC) replaces the hourly batch that writes `web.db/events` with a Structured Streaming query:
+  dedup within a 5-minute watermark, Parquet sink partitioned by `dt`, 20 s trigger. 4,320 micro-batches × 200
+  files = 864,000 files of ~1.6 MiB for the same rows (the hourly batch: 4,300 × 284 MiB). Column sizes from
+  ADR-051's per-column ratios (332 B per row instead of 291). Last good 2026-11-24 (app 51981, dt=2026-11-23,
+  5.5 min); incident 2026-11-25 (app 52162, dt=2026-11-24, 7.0 min): a 51.8 s driver listing before query 0,
+  18,908 scan tasks of ~46 files instead of 5,203, `scan time` 3.77 → 5.32 h, 18,908 shuffle blocks per reduce
+  task instead of 5,141 (the join stage barely changes). 13 evidence values (`tests/test_scenario04_hs.py`),
+  among them the file names in an executor's log, which identify the writer (a uuid per file, part numbers
+  0–199). Verified: a compacted day (5.6 min) and `.coalesce(8)` in the stream (34,560 files, 5.6 min) fix it;
+  `maxPartitionBytes=1g` (4,743 tasks, 7.2 min) and `openCostInBytes=1m` (7.0 min) don't. The ticket comes from
+  hdfs-ops (1.73 M NameNode objects in a day, the audit log blaming the reader); the channel's red herrings:
+  Black Friday traffic, `maxPartitionBytes`, `openCostInBytes`, `parallelPartitionDiscovery.threshold`.
+- **Consequences:** the solution covers the producer's fix and its trade-offs, why a streaming sink's output
+  can't be compacted in place (`_spark_metadata`), HDFS's directory limit (a 15 s trigger would fail every
+  evening), namespace quotas and file-size contracts. The slowdown is a lower bound (ADR-053). The dates follow
+  Scenario 12 (2026-11-14).
+
+## ADR-053 — The per-file read cost is low; its re-calibration is deferred
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** a scan task pays per file opened `HDFS_READ_OPEN_MS` (6 ms: NameNode `getBlockLocations` + DataNode
+  connect), the footer read and the reader's set-up: ~6.5 ms of `scan time` per file in Scenario 04 (1.55 h over
+  860,000 extra files). Two real measurements say a small file costs more:
+  - `ref07-driver-bound` (YARN reference cluster): 600 files of ~1.2 KB took 24.3 s of `scan time` (40 ms per
+    file), 29.4 s of executor run time in 19 tasks (49 ms per file) and 5.8 s of CPU (9.6 ms per file), on a
+    single-node HDFS with short-lived JVMs;
+  - the local 3.5.9 run (page-cached files, no HDFS, warm repetitions): +2.6–2.9 ms of task CPU per extra file
+    (`small #1/#2` against `big #1/#2` in `small_files.txt`), where the model charges ~0.6 ms of CPU per file.
+- **Decision (the user's, 2026-12-05):** keep the current per-file cost. A higher one changes every scenario's
+  timings (medians, locality counts, the task ids quoted in 03, 09 and 12), so every evidence table would have to
+  be regenerated and every solution re-checked: that is a session of its own. Scenario 04's 5.5 → 7.0 min is a
+  lower bound. With ~25 ms per file it would be about 8.5 min, and the cause, the evidence and the fixes would be
+  the same.
+- **Consequences:** a re-calibration session (backlog): measure the open cost on a multi-node HDFS with warm
+  executors (a reference job reading ~20,000 files of 1–2 MB), split it into NameNode RPC, DataNode connect,
+  footer read and reader set-up CPU, then re-baseline all scenarios.

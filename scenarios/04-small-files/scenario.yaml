@@ -1,0 +1,90 @@
+# Scenario 04: the day's events now arrive in 864,000 small files.
+# On 2026-11-24 at 00:00 UTC the ingestion team replaced the hourly batch that landed web.db/events (INGEST-812:
+# "events in the live dashboard within a minute") with a Structured Streaming query: Kafka -> parse ->
+# withWatermark("ingest_ts", "5 minutes").dropDuplicatesWithinWatermark(["event_id"]) -> parquet file sink,
+# partitionBy("dt"), trigger 20 seconds. The dedup is a stateful operator: its shuffle has
+# spark.sql.shuffle.partitions partitions, the default 200, fixed by the checkpoint of its first run. So every
+# micro-batch appends 200 files to the day's directory, 4,320 micro-batches a day: 864,000 files of ~1.6 MB
+# instead of the hourly batch's 4,300 files of ~285 MB, for the same rows. The enrichment's code is unchanged; it
+# reads the day's directory with basePath, so Spark lists and opens every one of them.
+# Checked on real Spark 3.5.9 (reference/local/small_files.txt): 200 files per micro-batch, named
+# part-<partition>-<random uuid>.c000.snappy.parquet; the day's directory is read with an InMemoryFileIndex (the
+# sink's _spark_metadata log is at the table root); Spark packs small files into splits of up to
+# maxPartitionBytes (each file counts 4 MB more: openCostInBytes) instead of one task per file.
+# Schema: src/sparksim/scenario/schema.py. Generate: uv run sparksim generate 04-small-files
+id: 04-small-files
+title: "The events arrive in 864,000 small files"
+difficulty: easy
+topics: [small files, file listing, bin packing, openCostInBytes, scan metrics, shuffle blocks, HDFS NameNode,
+         Structured Streaming file sink]
+summary: >-
+  Last night the clickstream enrichment took 7 minutes instead of 5.5, and the HDFS team has opened a ticket
+  against the analytics team: the NameNode gained 1.7 million objects in a day, under the events table the job
+  reads. Nothing changed in the job. Find out where the files come from, what they cost the job, and what has to
+  change, and where.
+
+job:                                          # the same job and cluster as 00 and 07
+  workload: clickstream_enrichment
+  app_name: clickstream-daily-enrichment
+  user: svc_analytics
+  queue: etl
+  cluster:
+    cluster_timestamp: 1791902144377          # the active RM (rm1) started 2026-10-13 14:35 UTC
+    rm_standby_hosts: [rm2.hadoop.prod.internal]
+    rm_cluster_id: yarn-prod
+    rm_epoch: 23
+  executors: {instances: 40, cores: 4, memory: 16g, driver_memory: 8g, driver_cores: 2}
+  conf:                                       # the Airflow task's spark-submit
+    spark.yarn.queue: etl
+    spark.dynamicAllocation.enabled: false
+    spark.sql.shuffle.partitions: 2400
+    spark.sql.files.maxPartitionBytes: 256m
+    spark.sql.sources.partitionOverwriteMode: dynamic
+    spark.serializer: org.apache.spark.serializer.KryoSerializer
+    spark.sql.adaptive.skewJoin.enabled: false
+
+runs:
+  last_good:
+    label: "Last good run: 2026-11-24 (dt=2026-11-23)"
+    app_seq: 51981
+    seed: 20261123
+    started_at: "2026-11-24T02:10:06.731Z"
+    params: {dt: "2026-11-23"}
+    # dt=2026-11-23 was the hourly batch ingestion's last day: 4,300 files of ~285 MB
+  incident:
+    label: "Incident run: 2026-11-25 (dt=2026-11-24)"
+    app_seq: 52162
+    seed: 20261124
+    started_at: "2026-11-25T02:10:07.215Z"
+    params: {dt: "2026-11-24"}
+    # The job is unchanged (no deploy since 2026-10-27, the same spark-submit); the cause is the upstream writer.
+    faults:
+      - type: small_files
+        dataset: events
+        writer: streaming
+        batches: 4320                   # a 20-second trigger: 86,400 s / 20 s
+        files_per_batch: 200            # the dedup's state partitions (spark.sql.shuffle.partitions, the default)
+        footer_bytes: 6170              # a one-row-group file of the events' 24 columns (local 3.5.9: 6,168 B)
+        # Parquet bytes per row where a file of ~5,300 rows encodes a column in more bytes than the batch's files
+        # of ~1 M rows: each file has its own dictionary pages. The ratios small / big per column come from the
+        # same 1,056,000 rows written as 3 files and as 200 files on local 3.5.9 (reference/local/small_files.txt:
+        # user_agent 3.66x, region 2.19x, page_id 1.97x, country 1.16x, revenue 1.15x, ...), applied to the
+        # workload's per-column sizes: 332 B per row instead of 291 (+14 %); the enrichment's columns +2 %.
+        column_bytes:
+          page_id: 3.9
+          event_type: 1.07
+          user_agent: 51.2
+          device: 0.64
+          os: 0.63
+          browser: 0.64
+          country: 0.70
+          region: 3.3
+          is_bot: 0.11
+          consent_flags: 0.83
+          revenue: 1.38
+          currency: 0.31
+          app_version: 0.75
+        note: >-
+          INGEST-812, live 2026-11-24 00:00 UTC: "web.db/events is now written by the events-stream job
+          (Structured Streaming, 20 s trigger) instead of the hourly batch. Same table, same schema, same
+          partitioning; events are queryable within a minute."

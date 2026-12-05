@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from ..eventlog import InputMetrics, OutputMetrics, ShuffleReadMetrics, ShuffleWriteMetrics, TaskMetrics
 from ..model.cluster import Executor
 from ..model.files import FilePartition
+from ..model.hdfs import HdfsFile
 from ..model.shuffle import ShuffleExchange
 from ..model.workload import (
     BroadcastSink,
@@ -142,6 +143,12 @@ class TaskResult:
         return self.deserialize_ms + self.run_ms + self.serialize_ms + self.scheduler_delay_ms
 
 
+def footer_read(f: HdfsFile) -> int:
+    """Footer bytes a split of `f` reads: its 8-byte tail (length + magic) and the footer, for files whose
+    footer is described; PARQUET_FOOTER_READ for the rest (files of hundreds of MB)."""
+    return min(cal.PARQUET_FOOTER_READ, f.footer + 8) if f.footer else cal.PARQUET_FOOTER_READ
+
+
 def page_size(heap_bytes: int, cores: int) -> int:
     """`spark.buffer.pageSize` default (MemoryManager.defaultPageSizeBytes)."""
     max_exec = (heap_bytes - cal.RESERVED_MEMORY) * cal.MEMORY_FRACTION
@@ -190,7 +197,7 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
             part = plan.scan
             assert part is not None
             # Selected column chunks of the row groups this split owns, plus each file's footer.
-            nbytes = round(part.data_bytes * src.dataset.read_fraction) + len(part.files) * cal.PARQUET_FOOTER_READ
+            nbytes = round(part.data_bytes * src.dataset.read_fraction) + sum(footer_read(pf.file) for pf in part.files)
             rows = part.rows
             m.input = InputMetrics(nbytes, rows)
             remote = env.data_locality != "NODE_LOCAL"  # through a DataNode over the network
