@@ -119,6 +119,9 @@ class Op:
     out_row_bytes: int | None = None  # UnsafeRow bytes per output row (None: unchanged)
     groups: KeySpace | None = None  # aggregations: the grouping keys
     buffer_bytes: int = 0  # aggregation buffer bytes per group
+    # aggregations without an exchange below (the input is hash partitioned on some of the keys): a task holds
+    # every row of the keys hashed to its partitions
+    clustered: bool = False
     node: object = field(default=None, compare=False)  # the physical plan node (SQL metrics)
 
 
@@ -182,7 +185,18 @@ class ShuffleSource:
     read: object = field(default=None, compare=False)  # AQEShuffleRead over it, if any
 
 
-Source = ScanSource | ShuffleSource
+@dataclass(frozen=True)
+class CacheSource:
+    """`InMemoryTableScan` over a built cache: one task per cached partition, preferably on the executor whose
+    MemoryStore holds it (PROCESS_LOCAL)."""
+
+    relation: object  # sql.nodes.CachedRelation
+    row_bytes: int  # UnsafeRow bytes of the columns it reads
+    columns: int  # the columns it reads (decoded from each batch)
+    node: object = field(default=None, compare=False)  # InMemoryTableScan
+
+
+Source = ScanSource | ShuffleSource | CacheSource
 
 
 @dataclass(frozen=True)
@@ -231,7 +245,18 @@ class ResultSink:
     bytes_per_row: float = 0.0
 
 
-Sink = ShuffleSink | WriteSink | BroadcastSink | ResultSink
+@dataclass(frozen=True)
+class CacheSink:
+    """The job that builds a cache (`submitJob` over the cached RDD): each task stores its partition's rows as
+    CachedBatches in its executor's MemoryStore."""
+
+    name: str
+    stats_row_bytes: float  # sizeInBytes estimate per row (ColumnStats of every cached column)
+    columns: int
+    relation: object = field(default=None, compare=False)  # sql.nodes.CachedRelation
+
+
+Sink = ShuffleSink | WriteSink | BroadcastSink | ResultSink | CacheSink
 
 
 @dataclass(frozen=True)
@@ -247,7 +272,7 @@ class StageSpec:
 
     @property
     def is_result(self) -> bool:
-        return isinstance(self.sink, (WriteSink, ResultSink))
+        return isinstance(self.sink, (WriteSink, ResultSink, CacheSink))
 
     @property
     def is_broadcast(self) -> bool:
@@ -256,4 +281,16 @@ class StageSpec:
     @property
     def shuffle_inputs(self) -> list[str]:
         return [s.exchange for s in self.sources if isinstance(s, ShuffleSource)]
+
+    @property
+    def parent_exchanges(self) -> list[str]:
+        """The shuffles of its RDD lineage (the DAGScheduler's parent stages): the ones it reads, and below a
+        cache it reads, the ones the cache was built from (skipped: the blocks are cached)."""
+        out = []
+        for s in self.sources:
+            if isinstance(s, ShuffleSource):
+                out.append(s.exchange)
+            elif isinstance(s, CacheSource):
+                out.extend(s.relation.parents)
+        return out
 

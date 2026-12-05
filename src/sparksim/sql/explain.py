@@ -49,6 +49,8 @@ class _Explain:
                 self._set(n)
             else:
                 self._set(n)
+                for c in n.inner_children():
+                    self.gen_ids(c)
 
     def gen_codegen_ids(self, plan: SparkPlan) -> None:
         current = -1
@@ -69,7 +71,7 @@ class _Explain:
             elif isinstance(n, QueryStage):
                 tag(n, [n.plan])
             else:
-                tag(n, [])
+                tag(n, n.inner_children())
 
     def collect(self, plan: SparkPlan, out: list[SparkPlan], seen: set[int]) -> None:
         def add(n: SparkPlan) -> None:
@@ -91,6 +93,8 @@ class _Explain:
                 add(n)
             else:
                 add(n)
+                for c in n.inner_children():
+                    self.collect(c, out, seen)
 
     # ------------------------------------------------------------------ tree string
 
@@ -119,6 +123,9 @@ class _Explain:
         if isinstance(n, QueryStage):
             self.tree(n.plan, depth + 1, [*last, True], "", indent, out)
             return
+        inner = n.inner_children()
+        for i, c in enumerate(inner):  # at depth + 2, after (children empty?, last inner child?)
+            self.tree(c, depth + 2, [*last, not n.children, i == len(inner) - 1], prefix, indent, out)
         kids = n.children
         for i, c in enumerate(kids):
             self.tree(c, depth + 1, [*last, i == len(kids) - 1], prefix, indent, out)
@@ -133,6 +140,47 @@ def _post_order(plan: SparkPlan):
     for c in plan.children:
         yield from _post_order(c)
     yield plan
+
+
+def tree_string(plan: SparkPlan) -> str:
+    """`plan.toString` (`treeString`, verbose, no operator ids): `*(n) ` before the nodes of codegen stage n, query
+    stages as `ShuffleQueryStage 2` without statistics. The cached plan in `CachedRDDBuilder`'s string and the
+    cached RDD's name."""
+    out: list[str] = []
+
+    def gen(n: SparkPlan, depth: int, last: list[bool], prefix: str, indent: int) -> None:
+        if isinstance(n, WholeStageCodegen):
+            gen(n.children[0], depth, last, f"*({n.codegen_id}) ", indent)
+            return
+        if isinstance(n, InputAdapter):
+            gen(n.children[0], depth, last, "", indent)
+            return
+        out.append("   " * indent)
+        if depth > 0:
+            for is_last in last[:-1]:
+                out.append("   " if is_last else ":  ")
+            out.append("+- " if last[-1] else ":- ")
+        out.append(prefix + n.simple_string() + "\n")
+        if isinstance(n, AdaptiveSparkPlan):
+            if n.current is n.initial:
+                gen(n.current, depth + 1, [*last, True], "", indent)
+            else:
+                header = "Final Plan" if n.final else "Current Plan"
+                for h, p in ((header, n.current), ("Initial Plan", n.initial)):
+                    out.append("   " * depth + f"+- == {h} ==\n")
+                    gen(p, 0, [], "", depth + 1)
+            return
+        if isinstance(n, QueryStage):
+            gen(n.plan, depth + 1, [*last, True], "", indent)
+            return
+        inner = n.inner_children()
+        for i, c in enumerate(inner):
+            gen(c, depth + 2, [*last, not n.children, i == len(inner) - 1], prefix, indent)
+        for i, c in enumerate(n.children):
+            gen(c, depth + 1, [*last, i == len(n.children) - 1], prefix, indent)
+
+    gen(plan, 0, [], "", 0)
+    return "".join(out)
 
 
 def explain_formatted(plan: SparkPlan) -> str:

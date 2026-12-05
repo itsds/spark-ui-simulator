@@ -30,6 +30,7 @@ import random
 from dataclasses import dataclass, field
 
 from ..eventlog import IdAllocator, RDDInfo, rdd_scope
+from ..eventlog.common import StorageLevel
 from .nodes import (
     AQEShuffleRead,
     BroadcastHashJoin,
@@ -44,6 +45,7 @@ from .nodes import (
     Sort,
     SortMergeJoin,
     SparkPlan,
+    TableCacheQueryStage,
     WholeStageCodegen,
     WriteFiles,
 )
@@ -56,12 +58,14 @@ class RddNode:
     parents: list[RddNode] = field(default_factory=list)
     shuffle_read: bool = False  # ShuffledRowRDD: its parent belongs to the map stage
     rdd_id: int = -1
+    callsite: str | None = None  # set once its stage is built: the action that created it (a cached RDD's chain)
+    storage: StorageLevel | None = None  # persisted
 
 
 @dataclass
 class StageLineage:
     final: RddNode
-    top_scope: tuple[int, str]
+    top_scope: tuple[int, str] | None  # the job's spark.rdd.scope (none for a write or a cache build job)
 
     def rdd_infos(self, callsite: str, num_partitions: int, rng: random.Random) -> list[RDDInfo]:
         """`Stage Info."RDD Info"`: the stage's RDD, then its narrow ancestors in HashSet order (seeded)."""
@@ -78,9 +82,12 @@ class StageLineage:
         visit(self.final)
         unordered = any(n.shuffle_read for n in nodes)
         level = "UNORDERED" if unordered else "DETERMINATE"
-        infos = {n.rdd_id: RDDInfo(n.rdd_id, n.name, rdd_scope(*n.scope) if n.scope else None, callsite,
-                                   [p.rdd_id for p in n.parents], deterministic_level=level,
-                                   num_partitions=num_partitions) for n in nodes}
+        for n in nodes:  # RDDs keep the call site of the action that created them
+            if n.callsite is None:
+                n.callsite = callsite
+        infos = {n.rdd_id: RDDInfo(n.rdd_id, n.name, rdd_scope(*n.scope) if n.scope else None, n.callsite,
+                                   [p.rdd_id for p in n.parents], storage_level=n.storage or StorageLevel(),
+                                   deterministic_level=level, num_partitions=num_partitions) for n in nodes}
         rest = sorted(i for i in infos if i != self.final.rdd_id)
         rng.shuffle(rest)
         return [infos[self.final.rdd_id]] + [infos[i] for i in rest]
@@ -151,6 +158,25 @@ class ScopeSimulator:
         self._run([main()])
         return out["w"]
 
+    def materialize_cache(self, plan: SparkPlan, relation) -> StageLineage:
+        """`CachedRDDBuilder.buildBuffers`: the cached plan's final stage executes, then
+        `convertInternalRowToCachedBatch` and the persisted RDD (`mapPartitionsInternal` each, named after the
+        cached plan, MEMORY_AND_DISK)."""
+        out: dict[str, StageLineage] = {}
+
+        def main():
+            child = yield from self._execute(plan)
+            s1 = yield ("scope", "mapPartitionsInternal")
+            r1 = yield ("rdd", RddNode("MapPartitionsRDD", (s1, "mapPartitionsInternal"), [child]))
+            s2 = yield ("scope", "mapPartitionsInternal")
+            r2 = yield ("rdd", RddNode(relation.rdd_name, (s2, "mapPartitionsInternal"), [r1],
+                                       storage=StorageLevel.MEMORY_AND_DISK))
+            out["c"] = StageLineage(r2, None)
+
+        self._run([main()])
+        relation.rdd = out["c"].final
+        return out["c"]
+
     # ------------------------------------------------------------------ stage roots
 
     def _shuffle_stage(self, st: QueryStage, out):
@@ -186,6 +212,13 @@ class ScopeSimulator:
             return (yield from self._execute(n.children[0]))
         if isinstance(n, AQEShuffleRead):
             return (yield ("rdd", RddNode("ShuffledRowRDD", scope, [self.map_rdds[id(n.children[0])]], True)))
+        if isinstance(n, TableCacheQueryStage):  # InMemoryTableScan.execute over the cached RDD
+            scan = n.plan
+            s2 = yield ("scope", scan.node_name)
+            rdd = scan.relation.rdd
+            for _ in range(3):  # cachedColumnBuffers → filtered batches → rows (one mapPartitionsInternal each)
+                rdd = yield ("rdd", RddNode("MapPartitionsRDD", (s2, scan.node_name), [rdd]))
+            return rdd
         if isinstance(n, QueryStage):
             ex = n.plan
             s2 = yield ("scope", ex.node_name)

@@ -1,0 +1,60 @@
+# Scenario 13: release 2.7 computes the daily aggregates from the `enriched` DataFrame, which is never cached.
+# BI-3150 asked for the funnel by campaign. The developer who added the column also "cleaned up" the script: the
+# two aggregates used to read events_enriched back after the write; now they group the `enriched` DataFrame the
+# write used ("no need to read back what we just wrote"). A DataFrame is a query, not data: each of the three
+# actions runs the whole enrichment again (1.2 TiB of raw events read, the URL regex, the broadcast join, the
+# 300+ GB shuffle and the sort-merge join with 210 M customers), three times instead of once.
+# Checked on real Spark 3.5.9 (reference/local/cache_reuse.txt): without cache every action re-plans and re-runs the
+# DataFrame's scans and joins; an aggregate on (dt, customer_id) over the join needs no exchange (the join's
+# hashpartitioning(customer_id) satisfies it); with cache() the first action builds it (the cached plan's AQE jobs,
+# then a job over the persisted RDD), later ones read InMemoryTableScan / TableCacheQueryStage.
+# Schema: src/sparksim/scenario/schema.py. Generate: uv run sparksim generate 13-missing-cache
+id: 13-missing-cache
+title: "Three times the same join"
+difficulty: medium
+topics: [recomputation, cache, persist, DataFrame lineage, SQL tab, skipped stages, job descriptions,
+         AQE coalescing, small files]
+summary: >-
+  The night after release 2.7 the clickstream enrichment took twice as long as usual and missed its
+  02:20 SLA. The release added a campaign column to the daily funnel and "simplified" how the two aggregates are
+  computed. Find out where the extra time goes, why the SQL tab shows the same scans and joins in three queries,
+  and what the fix is (there is more than one; compare them).
+
+job:                                          # the same job and cluster as 00
+  workload: clickstream_enrichment
+  app_name: clickstream-daily-enrichment
+  user: svc_analytics
+  queue: etl
+  cluster:
+    cluster_timestamp: 1791902144377          # the active RM (rm1) started 2026-10-13 14:35 UTC
+    rm_standby_hosts: [rm2.hadoop.prod.internal]
+    rm_cluster_id: yarn-prod
+    rm_epoch: 23
+  executors: {instances: 40, cores: 4, memory: 16g, driver_memory: 8g, driver_cores: 2}
+  conf:                                       # the Airflow task's spark-submit
+    spark.yarn.queue: etl
+    spark.dynamicAllocation.enabled: false
+    spark.sql.shuffle.partitions: 2400
+    spark.sql.files.maxPartitionBytes: 256m
+    spark.sql.sources.partitionOverwriteMode: dynamic
+    spark.serializer: org.apache.spark.serializer.KryoSerializer
+    spark.sql.adaptive.skewJoin.enabled: false
+
+runs:
+  last_good:
+    label: "Last good run: 2026-12-04 (dt=2026-12-03)"
+    app_seq: 53781
+    seed: 20261203
+    started_at: "2026-12-04T02:10:05.902Z"
+    params: {dt: "2026-12-03"}
+    # Release 2.6.1: the aggregates read events_enriched back (spark.read ... dt=2026-12-03)
+  incident:
+    label: "Incident run: 2026-12-05 (dt=2026-12-04)"
+    app_seq: 53958
+    seed: 20261204
+    started_at: "2026-12-05T02:10:06.311Z"
+    # Release 2.7 (BI-3150, deployed 2026-12-04 15:05):
+    #   (enriched.groupBy("dt", "page_type", "funnel_step", "device", "country", "campaign") ...)   # BI-3150
+    #   (enriched.groupBy("dt", "customer_id") ...)               # "no need to read back what we just wrote"
+    # The cause is the code; no fault is injected.
+    params: {dt: "2026-12-04", aggregates_from: dataframe, funnel_by_campaign: true}

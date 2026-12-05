@@ -178,6 +178,10 @@ class SparkPlan:
         """Children in `SparkPlanInfo` (query stages and AdaptiveSparkPlan expose their plan)."""
         return self.children
 
+    def inner_children(self) -> list[SparkPlan]:
+        """`TreeNode.innerChildren`: plans printed (and numbered by the explain) under the node, not children."""
+        return []
+
     def metadata(self) -> dict[str, str]:
         return {}
 
@@ -390,7 +394,7 @@ class HashAggregate(SparkPlan):
     codegen = True
 
     def __init__(self, keys: list[Attr], aggs: list[tuple[AggExpr, str]], results: list[Expr], child: SparkPlan,
-                 groups=None, ns_per_row: float | None = None, final: bool = False):
+                 groups=None, ns_per_row: float | None = None, final: bool = False, clustered: bool = False):
         super().__init__([child])
         self.keys = keys
         self.aggs = aggs  # (aggregate expression, mode)
@@ -398,6 +402,7 @@ class HashAggregate(SparkPlan):
         self.groups = groups  # KeySpace of the grouping keys (cost model)
         self.ns_per_row = ns_per_row
         self.final = final  # the aggregate after the exchange (its groups come from the reducer)
+        self.clustered = clustered  # no exchange below: the input is hash partitioned on (some of) the keys
 
     def output(self) -> list[Attr]:
         from .expr import Alias
@@ -569,6 +574,7 @@ class QueryStage(SparkPlan):
     """`ShuffleQueryStageExec` / `BroadcastQueryStageExec`: a leaf wrapping a materializable exchange."""
 
     leaf = True
+    cache = False  # TableCacheQueryStageExec
 
     def __init__(self, stage_id: int, plan: SparkPlan, broadcast: bool):
         super().__init__()
@@ -585,6 +591,11 @@ class QueryStage(SparkPlan):
     @property
     def exchange(self) -> SparkPlan:
         return self.plan
+
+    @property
+    def shuffle(self) -> bool:
+        """A ShuffleQueryStage (its tasks read the exchange's map output)."""
+        return not self.broadcast and not self.cache
 
     @property
     def materialized(self) -> bool:
@@ -717,3 +728,124 @@ class AdaptiveSparkPlan(SparkPlan):
 
     def info_children(self) -> list[SparkPlan]:
         return [self.current]
+
+
+# --------------------------------------------------------------------------- cached DataFrames
+
+
+@dataclass(eq=False)
+class CachedBlock:
+    """One cached partition (`rdd_<id>_<partition>`) in an executor's MemoryStore."""
+
+    executor: str
+    host: str
+    bytes: int
+    rows: int
+    batches: int  # CachedBatches of spark.sql.inMemoryColumnarStorage.batchSize rows
+
+
+class CachedRelation:
+    """The CacheManager's entry for a cached DataFrame: `InMemoryRelation`'s `CachedRDDBuilder`.
+
+    `df.cache()` plans the DataFrame's query once (its own `AdaptiveSparkPlanExec`, the `cachedPlan`) and the
+    first action that reads it builds the cached RDD: the cached plan runs inside that action's execution, then a
+    job stores each partition as CachedBatches (MEMORY_AND_DISK, deserialized). Every later query that contains
+    the DataFrame reads those blocks instead of the plan.
+    """
+
+    def __init__(self, aqe, attrs: list[Attr], cache_id: int, serializer_hash: str, rdd_name: str):
+        self.aqe = aqe  # sql.aqe.AdaptiveExecution of the cached plan; `aqe.root` is the cachedPlan
+        self.attrs = attrs  # InMemoryRelation.output
+        self.cache_id = cache_id
+        self.serializer_hash = serializer_hash  # DefaultCachedBatchSerializer@... (one instance per JVM)
+        self.rdd_name = rdd_name  # cachedName: the cached plan's string when cache() was called
+        self.built = False
+        self.dropped = False  # unpersist()ed: later queries plan the DataFrame's query again
+        self.stats: tuple[int, int] | None = None  # (sizeInBytes, rowCount) once built
+        self.blocks: dict[int, CachedBlock] = {}  # partition -> its block
+        self.rdd = None  # the persisted RDD (sql.scopes.RddNode) once its lineage is built
+        self.num_partitions = 0
+        self.parents: list[str] = []  # the exchanges its build stage reads (parents of every stage that reads it)
+
+    @property
+    def rdd_id(self) -> int:
+        return self.rdd.rdd_id
+
+
+class InMemoryTableScan(SparkPlan):
+    """`InMemoryTableScanExec` over a cached DataFrame's `InMemoryRelation`. Row-based for a schema with strings
+    (`DefaultCachedBatchSerializer.supportsColumnarOutput` only for primitive types). Its plan graph shows the
+    cached plan below it; the explain prints the relation and the cached plan as inner children."""
+
+    NODE = "InMemoryTableScan"
+    leaf = True
+
+    def __init__(self, attrs: list[Attr], relation: CachedRelation):
+        super().__init__()
+        self.attrs = attrs  # the columns it reads (pruned)
+        self.relation = relation
+        self.mem_relation = InMemoryRelation(relation)  # the logical relation node it holds
+
+    def output(self) -> list[Attr]:
+        return self.attrs
+
+    def arg_string(self) -> str:
+        return bracket(self.attrs) if self.attrs else ""
+
+    def metric_defs(self):
+        return _m(("numOutputRows", "number of output rows", SUM))
+
+    def info_children(self) -> list[SparkPlan]:
+        return [self.relation.aqe.root]
+
+    def inner_children(self) -> list[SparkPlan]:
+        return [self.mem_relation]
+
+
+class InMemoryRelation(SparkPlan):
+    """The logical `InMemoryRelation` (only in the explain): its arguments are the output and the
+    `CachedRDDBuilder`, whose string holds the cached plan's tree as it is now."""
+
+    NODE = "InMemoryRelation"
+
+    def __init__(self, relation: CachedRelation):
+        super().__init__()
+        self.relation = relation
+
+    def output(self) -> list[Attr]:
+        return self.relation.attrs
+
+    def inner_children(self) -> list[SparkPlan]:
+        return [self.relation.aqe.root]
+
+    def verbose_fields(self) -> list[str]:
+        from .explain import tree_string
+
+        r = self.relation
+        builder = (f"CachedRDDBuilder(org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer@"
+                   f"{r.serializer_hash},StorageLevel(disk, memory, deserialized, 1 replicas),"
+                   f"{tree_string(r.aqe.root)},None)")
+        return [f"Arguments: {bracket(r.attrs)}, {builder}"]
+
+
+class TableCacheQueryStage(QueryStage):
+    """`TableCacheQueryStageExec`: AQE wraps every InMemoryTableScan in one. Materializing it builds the cache
+    (if no earlier action did); it is materialized from the start over a cache that is already built."""
+
+    cache = True
+
+    def __init__(self, stage_id: int, scan: InMemoryTableScan):
+        super().__init__(stage_id, scan, broadcast=False)
+
+    @property
+    def node_name(self) -> str:
+        return "TableCacheQueryStage"
+
+    @property
+    def stats(self):  # getRuntimeStatistics: the relation's, once its cache is built
+        r = self.plan.relation
+        return r.stats if r.built else None
+
+    @stats.setter
+    def stats(self, value) -> None:
+        pass

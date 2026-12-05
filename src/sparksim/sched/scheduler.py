@@ -152,12 +152,15 @@ class TaskSet:
     on_resubmitted: Callable[[Launch], None] | None = None  # a finished map task lost its output (no ESS)
     on_fetch_failed: Callable[[Launch], None] | None = None  # an attempt ended with FetchFailed
     shuffle_map: bool = False  # ShuffleMapTasks: their output lives on the executor that ran them
+    # per task index: the executor caching its partition (ExecutorCacheTaskLocation), or none; empty: no task has one
+    pref_executors: list[str | None] = field(default_factory=list)
     done: Signal | None = None
     # --- TaskSetManager state
     launched: list[bool] = field(default_factory=list)
     succeeded: list[bool] = field(default_factory=list)
     num_launched: int = 0
     num_done: int = 0
+    for_executor: dict[str, list[int]] = field(default_factory=dict)
     for_host: dict[str, list[int]] = field(default_factory=dict)
     for_rack: dict[str, list[int]] = field(default_factory=dict)
     no_prefs: list[int] = field(default_factory=list)
@@ -176,7 +179,8 @@ class TaskSet:
     running_set: ScalaHashSet = field(default_factory=ScalaHashSet)  # runningTasksSet (task ids)
     running_by_tid: dict[int, Launch] = field(default_factory=dict)
     speculatable: set[int] = field(default_factory=set)  # speculatableTasks
-    spec_for_host: dict[str, list[int]] = field(default_factory=dict)  # pendingSpeculatableTasks
+    spec_for_executor: dict[str, list[int]] = field(default_factory=dict)  # pendingSpeculatableTasks
+    spec_for_host: dict[str, list[int]] = field(default_factory=dict)
     spec_for_rack: dict[str, list[int]] = field(default_factory=dict)
     spec_no_prefs: list[int] = field(default_factory=list)
     spec_all: list[int] = field(default_factory=list)
@@ -407,6 +411,9 @@ class TaskScheduler:
         """`TaskSetManager.addPendingTask` (to `pendingSpeculatableTasks` when `speculatable`)."""
         prefs = ts.preferred[i]
         for_host, for_rack = (ts.spec_for_host, ts.spec_for_rack) if speculatable else (ts.for_host, ts.for_rack)
+        eid = ts.pref_executors[i] if ts.pref_executors else None
+        if eid is not None:
+            (ts.spec_for_executor if speculatable else ts.for_executor).setdefault(eid, []).append(i)
         for h in prefs:
             for_host.setdefault(h, []).append(i)
             for_rack.setdefault(self.rack_of(h), []).append(i)
@@ -418,6 +425,8 @@ class TaskScheduler:
         prev = ts.levels[ts.cur] if ts.levels else None
         hosts, racks = self._hosts_alive(), self._racks_alive()
         levels = []
+        if ts.for_executor and any(e in self.executors for e in ts.for_executor):
+            levels.append(PROCESS_LOCAL)
         if ts.for_host and any(h in hosts for h in ts.for_host):
             levels.append(NODE_LOCAL)
         if ts.no_prefs:
@@ -458,7 +467,9 @@ class TaskScheduler:
     def _allowed_level(self, ts: TaskSet, now: int) -> int:
         while ts.cur < len(ts.levels) - 1:
             lvl = ts.levels[ts.cur]
-            if lvl == NODE_LOCAL:
+            if lvl == PROCESS_LOCAL:
+                more = self._more_in(ts, ts.for_executor)
+            elif lvl == NODE_LOCAL:
                 more = self._more_in(ts, ts.for_host)
             elif lvl == NO_PREF:
                 more = self._needs(ts, ts.no_prefs)
@@ -503,24 +514,30 @@ class TaskScheduler:
                 return i
         return None
 
-    def _dequeue_task(self, ts: TaskSet, host: str, max_loc: int) -> tuple[int, int, bool] | None:
-        """`TaskSetManager.dequeueTask`: a regular task first, else a speculatable one (no PROCESS_LOCAL
-        lists: nothing is cached)."""
-        got = self._dequeue_helper(ts, host, max_loc, False)
+    def _dequeue_task(self, ts: TaskSet, eid: str, host: str, max_loc: int) -> tuple[int, int, bool] | None:
+        """`TaskSetManager.dequeueTask`: a regular task first, else a speculatable one."""
+        got = self._dequeue_helper(ts, eid, host, max_loc, False)
         if got is None and ts.speculatable:
-            got = self._dequeue_helper(ts, host, max_loc, True)
+            got = self._dequeue_helper(ts, eid, host, max_loc, True)
         return got
 
-    def _dequeue_helper(self, ts: TaskSet, host: str, max_loc: int, spec: bool) -> tuple[int, int, bool] | None:
+    def _dequeue_helper(self, ts: TaskSet, eid: str, host: str, max_loc: int,
+                        spec: bool) -> tuple[int, int, bool] | None:
         """`TaskSetManager.dequeueTaskHelper`."""
         if spec:
             def take(lst):
                 return self._dequeue_speculative(ts, lst, host)
-            for_host, no_prefs, for_rack, everything = ts.spec_for_host, ts.spec_no_prefs, ts.spec_for_rack, ts.spec_all
+            for_exec, for_host, no_prefs, for_rack, everything = (ts.spec_for_executor, ts.spec_for_host,
+                                                                  ts.spec_no_prefs, ts.spec_for_rack, ts.spec_all)
         else:
             def take(lst):
                 return self._dequeue(ts, lst)
-            for_host, no_prefs, for_rack, everything = ts.for_host, ts.no_prefs, ts.for_rack, ts.all_pending
+            for_exec, for_host, no_prefs, for_rack, everything = (ts.for_executor, ts.for_host, ts.no_prefs,
+                                                                  ts.for_rack, ts.all_pending)
+        if for_exec:
+            i = take(for_exec.get(eid))
+            if i is not None:
+                return i, PROCESS_LOCAL, spec
         if max_loc >= NODE_LOCAL:
             i = take(for_host.get(host))
             if i is not None:
@@ -545,7 +562,7 @@ class TaskScheduler:
         if max_loc != NO_PREF:
             allowed = min(self._allowed_level(ts, now), max_loc)
         host = self.executors[eid].host.name
-        got = self._dequeue_task(ts, host, allowed)
+        got = self._dequeue_task(ts, eid, host, allowed)
         reject = got is None and max_loc == ANY and ts.has_pending
         return got, reject
 

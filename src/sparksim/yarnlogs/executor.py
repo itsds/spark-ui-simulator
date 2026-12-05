@@ -10,6 +10,7 @@ path (deserialize → broadcast fetch → codegen → read → write → commit 
 
 from __future__ import annotations
 
+import bisect
 import heapq
 import math
 import random
@@ -22,7 +23,7 @@ from ..cost import calibration as cal
 from ..cost.model import page_size
 from ..engine import fetchfail as ff
 from ..eventlog.reasons import FetchFailed
-from ..model.workload import ScanSource, ShuffleSource, WriteSink
+from ..model.workload import CacheSink, CacheSource, ScanSource, ShuffleSource, WriteSink
 from ..rng import substream
 from ..sql import nodes as sqln
 from ..yarn import container_work_dir
@@ -370,6 +371,9 @@ def _task_work(log, run: AppRun, ex: Executor, w: _Work, st: _State, rng: random
             t = _scan(log, run, ex, stage, src, plan.scan, st, t, span, rng)
         elif isinstance(src, ShuffleSource):
             t = _shuffle_fetch(log, run, ex, src, plan, st, t, rng)
+        elif isinstance(src, CacheSource):  # BlockManager.get: the cached partition, here or on its executor
+            where = "locally" if plan.executor == ex.id else "remotely"
+            log.info(t, "BlockManager", f"Found block rdd_{src.relation.rdd_id}_{tk.partition} {where}")
     for name_dep in spec.depends_on:  # the broadcast relation a BroadcastHashJoin probes
         bid = run.relation_bc.get(name_dep)
         if bid is not None:
@@ -389,9 +393,25 @@ def _task_work(log, run: AppRun, ex: Executor, w: _Work, st: _State, rng: random
         sorts = [b for op, _, b in windows if op.kind == "sort"]
         opened = to_wall(sorts[-1]) if sorts else t + rng.randint(2, 30)
         _write(log, run, ex, stage, tk, st, t + rng.randint(1, 6), max(t + 2, opened), run_end, rng)
+    if isinstance(spec.sink, CacheSink) and res.cached_block is not None and finished:
+        _cache_block_lines(log, run, ex, st, spec.sink.relation, tk, run_end)
     if finished:
         log.info(run_end + res.serialize_ms, "Executor", f"Finished {_name(tk)}. {m.result_size} bytes result sent "
                  "to driver")
+
+
+def _cache_block_lines(log, run: AppRun, ex: Executor, st: _State, rel, tk: TaskRecord, t: int) -> None:
+    """A cache build task (ref04): MemoryStore keeps the partition's CachedBatches as values; the build job's
+    function doesn't consume the block's iterator, so the task ends holding its read lock."""
+    block = f"rdd_{rel.rdd_id}_{tk.partition}"
+    size = tk.result.cached_block[0]
+    timeline = run.storage_log.get(ex.id, [])
+    k = bisect.bisect_left([c[0] for c in timeline], t)  # blocks stored before this one (by finished tasks)
+    held = (timeline[k - 1][1] if k else 0) + size
+    log.info(t, "MemoryStore", f"Block {block} stored as values in memory (estimated size {bytes_to_string(size)}, "
+             f"free {bytes_to_string(ex.max_memory - st.storage - held)})")
+    log.info(t, "Executor", f"1 block locks were not released by {_name(tk)}")
+    log.raw(t, f"[{block}]")
 
 
 def _wall_clock(t0: int, run_end: int, run_ms: int):
@@ -678,6 +698,9 @@ def executor_stderr(run: AppRun, ex: Executor, echo: list | None = None) -> str:
     work = [_task_header(log, run, ex, tk.stage_rec, tk, st, barrier, rng) for tk in tasks]
     for w in sorted(work, key=lambda w: (w.work_start, w.tk.task_id)):
         _task_body(log, run, ex, w, st, rng)
+    for t, kind, p in run.yarn_log:
+        if kind == "rdd_removed" and p[0] == ex.id:  # unpersist: BlockManagerStorageEndpoint.RemoveRdd
+            log.info(t + rng.randint(1, 6), "BlockManager", f"Removing RDD {p[1]}")
     if ex.nm_kill_at is not None:
         t = ex.nm_kill_at
         log.cutoff = None

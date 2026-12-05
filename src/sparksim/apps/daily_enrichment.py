@@ -65,6 +65,20 @@ join meets every version of a customer (`07-exploding-join`); `customers_current
     .join(customers.where(F.col("is_current") & ~F.col("is_deleted"))
                    .select("customer_id", "segment", "loyalty_tier", "home_country"), "customer_id")
 
+`aggregates_from` is where the two aggregates read the enriched rows. `"table"` (the default) reads them back
+from events_enriched, as above. `"dataframe"` is release 2.7's refactoring (2026-12-04, together with BI-3150's
+campaign column in the funnel, `funnel_by_campaign`): "no need to read back what we just wrote",
+
+    (enriched.groupBy("dt", "page_type", "funnel_step", "device", "country", "campaign")
+             .agg(F.count("*").alias("events"), F.sum("revenue").alias("revenue"))
+             .write.mode("overwrite").partitionBy("dt").parquet(f"{WH}/analytics.db/daily_funnel"))
+    (enriched.groupBy("dt", "customer_id").agg(...)
+             .write.mode("overwrite").partitionBy("dt").parquet(f"{WH}/analytics.db/customer_daily_activity"))
+
+`enriched` is a query, not data: each action runs it again from the raw events (`13-missing-cache`).
+`"dataframe_cached"` is the same script with `enriched = (...).cache()` and `enriched.unpersist()` after the last
+action: the first action (the write) builds the cache, the aggregates read it.
+
 The physical plans, the SQL tab and every number come from the queries and the data through the planner, the
 cost model and the scheduler.
 """
@@ -91,6 +105,9 @@ CUSTOMER = KeySpace("customer_id", distinct=208_000_000, freq_cv=2.5)
 CUSTOMER_DIM = KeySpace("customer_id", distinct=211_000_000, freq_cv=0.0)
 ACTIVE_CUSTOMER = KeySpace("dt,customer_id", distinct=61_000_000, freq_cv=2.5)
 FUNNEL = KeySpace("dt,page_type,funnel_step,device,country", distinct=57_600)
+# with BI-3150's campaign (utm_campaign of the landing URL, null on ~80 % of events): ~2,300 campaigns a day, each
+# running in a few countries and reaching a few of the funnel's pages
+FUNNEL_CAMPAIGN = KeySpace("dt,page_type,funnel_step,device,country,campaign", distinct=1_380_000, freq_cv=3.0)
 # The page ids of a day of events: ~44 k of the catalog's ~46 k pages are visited, and page popularity
 # follows a Zipf law (home, search and cart pages first). It only matters where events are shuffled on it.
 PAGE = KeySpace("page_id", distinct=44_000, zipf=0.85)
@@ -195,6 +212,7 @@ def event_day_share(events: InputDataset, day: str) -> dict[str, float]:
 
 
 WRITE_LAYOUTS = ("dt", "dt_country", "dt_country_repartition", "dt_country_salted")
+AGGREGATE_SOURCES = ("table", "dataframe", "dataframe_cached")
 _W = '.write.mode("overwrite").partitionBy({}).parquet(f"{{WH}}/analytics.db/events_enriched")'
 WRITE_SOURCE = {"dt": "enriched" + _W.format('"dt"'), "dt_country": "enriched" + _W.format('"dt", "country"'),
                 "dt_country_repartition": 'enriched.repartition("dt", "country")' + _W.format('"dt", "country"'),
@@ -225,8 +243,21 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     layout = p["write_layout"]
     if layout not in WRITE_LAYOUTS:
         raise ValueError(f"write_layout: {layout!r} is not one of {WRITE_LAYOUTS}")
+    source = p["aggregates_from"]
+    if source not in AGGREGATE_SOURCES:
+        raise ValueError(f"aggregates_from: {source!r} is not one of {AGGREGATE_SOURCES}")
+    from_df = source != "table"
+    if from_df and (layout != "dt" or by_event_date or p["geo_udf"]):
+        raise ValueError("aggregates_from: the aggregates over the enriched DataFrame are only modelled with the "
+                         "default read, write layout and columns")
 
-    def enrich(spark: SparkSession):
+    def enriched_rows(spark: SparkSession):
+        """The script's `enriched` DataFrame, defined once (every action over it shares its expression ids)."""
+        if "enriched" not in spark.memo:
+            spark.memo["enriched"] = build_enriched(spark)
+        return spark.memo["enriched"]
+
+    def build_enriched(spark: SparkSession):
         if not by_event_date:
             events = spark.read(events_table, f"{EVENTS.root}/dt={dt}")
         else:
@@ -265,6 +296,10 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
                     .join(current.select(*(customers[c] for c in ("customer_id", "segment", "loyalty_tier",
                                                                   "home_country"))),
                           "customer_id", match=0.985, key_space=customer, right_key_space=current_dim))
+        return enriched.cache() if source == "dataframe_cached" else enriched
+
+    def enrich(spark: SparkSession):
+        enriched = enriched_rows(spark)
         if layout == "dt":
             table = ENRICHED_GEO if p["geo_udf"] else ENRICHED
             return enriched.write_parquet(ENRICHED_ROOT, ["dt"], WriteSink(f"{ENRICHED_ROOT}/dt={dt}",
@@ -287,15 +322,19 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
             raise ValueError("write_layout: the geo_city column is only modelled with partitionBy('dt')")
         enriched_table = ENRICHED_GEO
 
+    by_campaign = bool(p["funnel_by_campaign"])
+
     def funnel(spark: SparkSession):
-        e = spark.read(enriched_table, f"{ENRICHED_ROOT}/dt={dt}")
+        e = enriched_rows(spark) if from_df else spark.read(enriched_table, f"{ENRICHED_ROOT}/dt={dt}")
         out = f"{WH}/analytics.db/daily_funnel"
-        daily = (e.group_by("dt", "page_type", "funnel_step", "device", "country")
-                 .agg(agg("count", None, "events"), agg("sum", e["revenue"], "revenue"), groups=FUNNEL))
-        return daily.write_parquet(out, ["dt"], WriteSink(f"{out}/dt={dt}", bytes_per_row=26))
+        keys = ("dt", "page_type", "funnel_step", "device", "country") + (("campaign",) if by_campaign else ())
+        daily = (e.group_by(*keys)
+                 .agg(agg("count", None, "events"), agg("sum", e["revenue"], "revenue"),
+                      groups=FUNNEL_CAMPAIGN if by_campaign else FUNNEL))
+        return daily.write_parquet(out, ["dt"], WriteSink(f"{out}/dt={dt}", bytes_per_row=31 if by_campaign else 26))
 
     def activity(spark: SparkSession):
-        e = spark.read(enriched_table, f"{ENRICHED_ROOT}/dt={dt}")
+        e = enriched_rows(spark) if from_df else spark.read(enriched_table, f"{ENRICHED_ROOT}/dt={dt}")
         out = f"{WH}/analytics.db/customer_daily_activity"
         per_customer = (e.group_by("dt", "customer_id")
                         .agg(agg("count", None, "events"), agg("sum", e["revenue"], "spend"),
@@ -303,16 +342,20 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
                              groups=ACTIVE_CUSTOMER))
         return per_customer.write_parquet(out, ["dt"], WriteSink(f"{out}/dt={dt}", bytes_per_row=31))
 
+    read_back = 0 if from_df else 1  # release 2.7 drops each aggregate's `e = spark.read...` line
+    funnel_what = "page type, funnel step, device, country" + (", campaign" if by_campaign else "")
     return (
         SqlQuery(f"events_enriched dt={dt}: web events + page catalog (broadcast) + customers (sort-merge join)",
                  enrich, think_ms=(2_400, 4_200), source_line=(61 if p["geo_udf"] else 54) + shift,
                  source=WRITE_SOURCE[p["write_layout"]]),
-        SqlQuery(f"daily_funnel dt={dt}: events by page type, funnel step, device, country", funnel,
-                 source_line=(69 if p["geo_udf"] else 62) + shift,
+        SqlQuery(f"daily_funnel dt={dt}: events by {funnel_what}", funnel,
+                 source_line=(69 if p["geo_udf"] else 61 + read_back) + shift,
                  source='daily.write.mode("overwrite").partitionBy("dt").parquet(f"{WH}/analytics.db/daily_funnel")'),
         SqlQuery(f"customer_daily_activity dt={dt}: events, spend, first and last event per customer", activity,
-                 source_line=(78 if p["geo_udf"] else 71) + shift, source='per_customer.write.mode("overwrite")'
-                 '.partitionBy("dt").parquet(f"{WH}/analytics.db/customer_daily_activity")'),
+                 source_line=(78 if p["geo_udf"] else 69 + 2 * read_back) + shift,
+                 source='per_customer.write.mode("overwrite")'
+                 '.partitionBy("dt").parquet(f"{WH}/analytics.db/customer_daily_activity")',
+                 unpersist_after=source == "dataframe_cached"),
     )
 
 
@@ -358,7 +401,11 @@ WORKLOAD = Workload(
     # write_layout: partitionBy("dt") (default); release 2.6's partitionBy("dt", "country") after
     # repartition("dt", "country") ("dt_country_repartition"), without the repartition ("dt_country"), or with a
     # salt column in the repartition (`salts` values of pmod(hash(event_id), salts): "dt_country_salted")
+    # aggregates_from: the aggregates read events_enriched back ("table", default), or run over the `enriched`
+    # DataFrame (release 2.7: "dataframe"), cached ("dataframe_cached", the fix)
+    # funnel_by_campaign: the funnel also groups by campaign (BI-3150, release 2.7)
     params={"dt": "2026-11-02", "broadcast_hint": True, "geo_udf": False, "geo_reader": "per_task",
-            "events_read": "partition_path", "customers_current": False, "write_layout": "dt", "salts": 32},
+            "events_read": "partition_path", "customers_current": False, "write_layout": "dt", "salts": 32,
+            "aggregates_from": "table", "funnel_by_campaign": False},
     dist_resources=lambda p: (UDF_JAR, GEO_DB) if p["geo_udf"] else (),
 )

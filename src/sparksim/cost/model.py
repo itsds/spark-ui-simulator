@@ -29,6 +29,8 @@ from ..model.hdfs import HdfsFile
 from ..model.shuffle import ShuffleExchange
 from ..model.workload import (
     BroadcastSink,
+    CacheSink,
+    CacheSource,
     Op,
     ResultSink,
     ScanSource,
@@ -52,6 +54,10 @@ class TaskPlan:
     scan: FilePartition | None = None
     reads: tuple[tuple[str, int, int], ...] = ()  # (exchange, first reducer, end reducer) per shuffle source
     preferred: tuple[str, ...] = ()
+    cached: object = None  # sql.nodes.CachedBlock: the cached partition a cache read task reads
+    executor: str | None = None  # the executor holding it (a PROCESS_LOCAL preference)
+    # the reducers [start, end) of the hash shuffle its rows were partitioned by (an aggregation over a cache)
+    cluster: tuple[str, int, int] | None = None
 
 
 @dataclass
@@ -79,6 +85,7 @@ class TaskEnv:
     first_on_executor: bool  # first task of this stage on this executor
     compile_wait_ms: float  # waiting for another thread's codegen compile of this stage
     memory_per_task: int  # execution memory a task can get on this executor
+    cache_local: bool = True  # a cache read on the executor that holds the block
 
 
 @dataclass
@@ -141,6 +148,7 @@ class TaskResult:
     shuffle_sorter: ShuffleSorterTrace | None = None  # an UnsafeShuffleWriter's buffer (> 200 reduce partitions)
     # a dynamic partition write's files: (directory, file counter, bytes, rows), in the order it wrote them
     output_files: tuple = ()
+    cached_block: tuple[int, int, int] | None = None  # a cache build task's block: (bytes, rows, batches)
 
     @property
     def duration_ms(self) -> int:
@@ -236,6 +244,19 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
                 sr.remote_reqs_ms = reqs
             sources.append(sr)
             sides.append((st.records, src.row_bytes))
+        elif isinstance(src, CacheSource):
+            blk = plan.cached
+            # InputMetrics of a cache read: the block's bytes, one record per CachedBatch
+            m.input = InputMetrics(blk.bytes, blk.batches)
+            src_cpu = blk.rows * src.columns * cal.CACHE_READ_NS_PER_VALUE
+            src_io = 0.0
+            if not env.cache_local:  # BlockManager.getRemoteValues: fetched from the executor that holds it
+                src_cpu += blk.bytes * cal.SHUFFLE_DESERIALIZE_NS_PER_BYTE
+                src_io = blk.bytes / (cal.SHUFFLE_REMOTE_MBPS * net * MiB) * 1e3 + cal.CACHE_REMOTE_FETCH_MS
+            io_ms += src_io
+            cpu_ns += src_cpu
+            sources.append(SourceRead(src.node, blk.rows, src_cpu, src_io, blk.batches))
+            sides.append((blk.rows, src.row_bytes))
     if any(isinstance(s, ShuffleSource) for s in spec.sources):
         m.shuffle_read = rd
 
@@ -306,6 +327,7 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     sorter = None
     output_file = None
     output_files: tuple = ()
+    cached_block = None
     result_bytes = cal.RESULT_BASE_BYTES + rng.randint(0, cal.RESULT_JITTER_BYTES)
     sink = spec.sink
     sink_rows, sink_rb, sink_cpu, commit_ms = rows, rb, 0.0, 0.0
@@ -357,6 +379,12 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
         m.output = OutputMetrics(nbytes, rows)
         output_file = (nbytes, rows) if rows else None
         result_bytes += 3_900 + rng.randint(0, 600)  # WriteTaskResult: commit message + written file stats
+    elif isinstance(sink, CacheSink):
+        # convertInternalRowToCachedBatch: every value into its column builder, the batches into the MemoryStore
+        sink_cpu = rows * sink.columns * cal.CACHE_BUILD_NS_PER_VALUE
+        cpu_ns += sink_cpu
+        size = round(rows * sink.stats_row_bytes * cal.CACHE_COMPRESSED_SHARE * lognormal(rng, 0.02)) if rows else 0
+        cached_block = (size, rows, math.ceil(rows / cal.CACHE_BATCH_ROWS))
     elif isinstance(sink, BroadcastSink):
         result_bytes += rows * rb // 2  # rows collected to the driver (UnsafeRow, compressed)
     elif isinstance(sink, ResultSink):
@@ -411,7 +439,7 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
                 sr.fetch_wait_ms = round(rd.fetch_wait_time * sr.stats.remote_bytes / rd.remote_bytes_read)
     return TaskResult(m, deser_ms, run, ser_ms, sched_ms, round(exec_mem), fetching, output_file,
                       rows, trace, sources, wall_per_cpu, sink_rows, sink_rb, sink_cpu, commit_ms, spill_op, spill_ms,
-                      sorter, output_files=output_files)
+                      sorter, output_files=output_files, cached_block=cached_block)
 
 
 def killed_metrics(res: TaskResult, run_elapsed_ms: int) -> TaskMetrics:
@@ -502,6 +530,8 @@ def _apply(op: Op, rows: int, row_bytes, ctx: StageContext, plan: TaskPlan) -> i
                                   "modelled (its probe cost per extra match is unmeasured)")
     if op.kind in ("filter", "bhj"):
         return round(rows * op.selectivity)
+    if op.clustered:  # every row of the keys hashed to this task's partitions: each group once, partial or final
+        return min(round(op.groups.distinct * _cluster_fraction(ctx, plan)), rows)
     if op.kind == "partial_agg":
         return expected_distinct(_groups_in_task(op, plan), rows)
     if op.kind == "final_agg":
@@ -511,6 +541,13 @@ def _apply(op: Op, rows: int, row_bytes, ctx: StageContext, plan: TaskPlan) -> i
         groups = round(op.groups.distinct * float(shares[start:end].sum()))
         return min(groups, rows)
     return rows
+
+
+def _cluster_fraction(ctx: StageContext, plan: TaskPlan) -> float:
+    """The share of the grouping keys' values in this task's input when it is hash partitioned on them: the share of
+    the keys in the reducers it reads (or that its cached partition was built from)."""
+    name, start, end = plan.cluster or plan.reads[0]
+    return ctx.exchange_for(name).key_fraction(start, end)
 
 
 def _partition_filtered(op: Op, rows: int, plan: TaskPlan) -> int:

@@ -54,6 +54,7 @@ from ..eventlog import (
     ExecutorMetrics,
     IdAllocator,
     RDDInfo,
+    SQLPlanMetric,
     TaskMetrics,
 )
 from ..eventlog.ordering import scala_int_hashset_order
@@ -77,7 +78,7 @@ from ..model.shuffle import (
     key_shares,
     row_shares_split,
 )
-from ..model.workload import ScanSource, ShuffleSink, ShuffleSource, StageSpec, WriteSink
+from ..model.workload import CacheSink, CacheSource, ScanSource, ShuffleSink, ShuffleSource, StageSpec, WriteSink
 from ..rng import lognormal, numpy_rng, substream
 from ..sched.scheduler import LOCALITY_NAMES, Launch, SpeculationConf, TaskScheduler, TaskSet
 from ..sched.sim import Signal, Sim, any_of
@@ -85,9 +86,9 @@ from ..sql import metrics as sqlm
 from ..sql import nodes as sqln
 from ..sql.aqe import AdaptiveExecution
 from ..sql.dataframe import PlanContext, PlanIds, SparkSession, SqlQuery
-from ..sql.explain import explain_formatted
+from ..sql.explain import explain_formatted, tree_string
 from ..sql.expr import ExprIds
-from ..sql.planinfo import plan_info
+from ..sql.planinfo import allocate_metrics, plan_info
 from ..sql.scopes import ScopeSimulator
 from ..yarn import YarnApp
 from . import callsites
@@ -517,6 +518,12 @@ class AppRun:
         self._failed_stages: list[StageRecord] = []
         self._resubmit_at: int | None = None
         self.fetch_rng = substream(seed, "fetch-failures")
+        # Cached DataFrames (CacheManager): their relations, the cached bytes each executor's MemoryStore holds
+        # (with when it changed, for the executor metrics) and the DefaultCachedBatchSerializer's identity hash
+        self.caches: list[sqln.CachedRelation] = []
+        self.storage_used: dict[str, int] = {}
+        self.storage_log: dict[str, list[tuple[int, int]]] = {}
+        self.cache_serializer = format(substream(seed, "cache-serializer").randrange(1 << 31), "x")
 
     def localization_done(self, host: Host, t: int) -> int:
         """When a container launched on `host` at `t` can start: after its NodeManager has localized the app's
@@ -737,6 +744,10 @@ class AppRun:
         """RemoveExecutor(reason) reaches the driver: fail the running tasks, post ExecutorRemoved."""
         if self.stopping or ex.id not in self.sched.executors:
             return
+        if self.cached_on(ex.id):
+            raise NotImplementedError(f"executor {ex.id} lost while it holds cached blocks: their recomputation "
+                                      "(a cache read that misses, BlockManagerMasterEndpoint.removeExecutor) is not "
+                                      "modelled")
         if self.ess_enabled:
             self.epoch += 1  # (kept for the scenarios generated with it; Spark moves the epoch only for lost files)
         elif ex.id not in self.sched.disabled:  # the reason came before the dropped connection (a preemption)
@@ -1067,9 +1078,12 @@ class AppRun:
         qrec.failed = self.sim.signal()
         self.queries.append(qrec)
         logical = q.build(self.spark)
+        known = len(self.caches)
         aqe = AdaptiveExecution(logical, self._plan_context(), self._coalescer, name_prefix=f"e{qi}.")
-        # InMemoryFileIndex lists every leaf file under the paths read (a table root: all its partitions)
-        qrec.scans = [(s, len(self.hdfs.list_tree(s.relation.root_paths[0]))) for s in _scans(aqe.root.initial)]
+        # InMemoryFileIndex lists every leaf file under the paths read (a table root: all its partitions); a
+        # DataFrame cached on the way is planned (and its files listed) with the first query over it
+        scans = [s for c in self.caches[known:] for s in _scans(c.aqe.root.initial)] + _scans(aqe.root.initial)
+        qrec.scans = [(s, len(self.hdfs.list_tree(s.relation.root_paths[0]))) for s in scans]
         qrec.planned_at = self.sim.now
         listed = sum(n for _, n in qrec.scans)
         yield self._jitter(q.planning_ms) + int(listed * cal.FILE_LISTING_MS_PER_FILE)
@@ -1080,9 +1094,21 @@ class AppRun:
 
         materialized: dict[int, Signal] = {}
         stages: dict[int, object] = {}
+        cache_seen: set[int] = set()  # cache stages whose materialization the loop has handled
         while True:
             new = aqe.create_stages()
-            if new:
+            if new and any(s.cache for s in new):
+                self._plan_event("sql_update", qrec, aqe)
+                if len(new) > 1:
+                    raise NotImplementedError(f"query {q.description!r}: a cached DataFrame's query stage next to "
+                                              "other new query stages (their order on the driver) is not modelled")
+                st = new[0]
+                stages[id(st)] = st
+                if not st.plan.relation.built:  # TableCacheQueryStageExec.materialize -> buildBuffers
+                    yield from self._build_cache(qi, q, qrec, st.plan.relation)
+                materialized[id(st)] = done = self.sim.signal()
+                done.fire()
+            elif new:
                 self._plan_event("sql_update", qrec, aqe)
                 lineages = self.scope_sim.materialize(new)
                 for st in new:  # broadcast stages first: their RDDs are built first (SPARK-33933)
@@ -1099,9 +1125,12 @@ class AppRun:
             if aqe.all_materialized:
                 break
             waiting = [sig for sid, sig in materialized.items() if not sig.fired]
-            if not waiting:
+            fresh = [sid for sid in materialized if stages[sid].cache and sid not in cache_seen]
+            if not waiting and not fresh:
                 raise RuntimeError(f"query {q.description!r}: AQE has no running stage to wait for")
-            yield any_of(self.sim, [*waiting, qrec.failed])
+            if not fresh:  # a materialized cache stage's StageSuccess is already in the loop's queue
+                yield any_of(self.sim, [*waiting, qrec.failed])
+            cache_seen.update(fresh)
             if qrec.failed.fired:  # a query stage failed: AdaptiveSparkPlanExec rethrows (cleanUpAndThrowException)
                 raise QueryFailed(qrec.error)
             yield self._jitter(cal.AQE_REPLAN_MS)
@@ -1138,6 +1167,9 @@ class AppRun:
         qrec.end = self.sim.now + self.rng.randint(3, 40)
         yield qrec.end - self.sim.now
         self._record("sql_end", qrec)
+        if q.unpersist_after:
+            yield self._jitter(cal.UNPERSIST_AFTER_ACTION_MS)
+            self._unpersist_all()
 
     def _plan_context(self) -> PlanContext:
         stats = {}
@@ -1145,7 +1177,134 @@ class AppRun:
             stats[d.path] = sum(f.size for f in self.hdfs.list_tree(d.path))
         threshold = self.conf_bytes("spark.sql.autoBroadcastJoinThreshold", 10 * MiB)
         return PlanContext(self.spark, self.plan_ids, dataset_stats=stats,
-                           broadcast_threshold=threshold if threshold >= 0 else -1)
+                           broadcast_threshold=threshold if threshold >= 0 else -1, cache=self._new_cache)
+
+    # ------------------------------------------------------------------ cached DataFrames
+
+    def _new_cache(self, lc) -> sqln.CachedRelation:
+        """`CacheManager.cacheQuery`: the DataFrame's query is optimized and planned on its own, with its own
+        AdaptiveSparkPlanExec (the cachedPlan). Its final stage keeps the shuffle's partitioning (no coalesced
+        read): the cache has one partition per shuffle partition."""
+        k = len(self.caches)
+        inner = AdaptiveExecution(lc.child, self._plan_context(), self._coalescer, name_prefix=f"c{k}.",
+                                  final_stage_shuffle_opt=False)
+        rel = sqln.CachedRelation(inner, inner.root.output(), k, self.cache_serializer,
+                                  sqln.abbreviate(tree_string(inner.root), 1024))
+        self.caches.append(rel)
+        return rel
+
+    def _build_cache(self, qi: int, q: SqlQuery, qrec: QueryRecord, rel: sqln.CachedRelation):
+        """`CachedRDDBuilder.buildBuffers`, from TableCacheQueryStageExec.materialize: the cached plan's
+        AdaptiveSparkPlanExec runs on the query's thread (the outer loop waits): its stages' jobs belong to the
+        query's execution, and the nodes each round creates are posted as SQLAdaptiveSQLMetricUpdates (it posts
+        no plans). Then one job (`submitJob` over the persisted RDD, no `spark.rdd.scope`) computes the cached
+        plan's final stage and stores every partition in its executor's MemoryStore (checked on a local run,
+        reference/local/cache_reuse.py)."""
+        inner = rel.aqe
+        self.scope_sim.skip(1)  # the cached plan's execute
+        materialized: dict[int, Signal] = {}
+        stages: dict[int, object] = {}
+        while True:
+            new = inner.create_stages()
+            if new:
+                self._metric_update(qrec, [st.plan for st in inner.last_new])
+                lineages = self.scope_sim.materialize(new)
+                for st in new:
+                    self._stage_driver_metrics(qrec, st.plan)
+                for st in new:
+                    stages[id(st)] = st
+                for st in [s for s in new if not s.broadcast]:
+                    materialized[id(st)] = self._submit_job(qi, q, inner, st, lineages[id(st)], qrec)
+                bcasts = [s for s in new if s.broadcast]
+                if bcasts:
+                    yield self._jitter(cal.BROADCAST_JOB_LAG_MS)
+                    for b in bcasts:
+                        materialized[id(b)] = self._submit_job(qi, q, inner, b, lineages[id(b)], qrec)
+            if inner.all_materialized:
+                break
+            waiting = [sig for sig in materialized.values() if not sig.fired]
+            if not waiting:
+                raise RuntimeError(f"cached plan of {q.description!r}: AQE has no running stage to wait for")
+            yield any_of(self.sim, [*waiting, qrec.failed])
+            if qrec.failed.fired:
+                raise QueryFailed(qrec.error)
+            yield self._jitter(cal.AQE_REPLAN_MS)
+            if qrec.failed.fired:
+                raise QueryFailed(qrec.error)
+            for sid, sig in materialized.items():
+                st = stages[sid]
+                if sig.fired and not st.materialized:
+                    st.stats = self.stage_stats[st.name]
+                    if st.broadcast:
+                        self.scope_sim.skip(cal.SCOPES_AFTER_BROADCAST)
+            inner.replan()
+        inner.finalize()
+        self._metric_update(qrec, [inner.root.current])
+        lineage = self.scope_sim.materialize_cache(inner.root.current, rel)
+        self._stage_driver_metrics(qrec, inner.root.current)
+        yield self._jitter(cal.CACHE_BUILD_JOB_LAG_MS)
+        built = self._submit_job(qi, q, inner, None, lineage, qrec, build=rel)
+        yield any_of(self.sim, [built, qrec.failed])
+        if qrec.failed.fired:
+            raise QueryFailed(qrec.error)
+        spec = self.stages[self.jobs[-1].final_stage].spec
+        rel.built = True
+        rel.num_partitions = len(rel.blocks)
+        rel.parents = list(spec.parent_exchanges)
+        sink = spec.sink
+        rel.stats = (sum(round(b.rows * sink.stats_row_bytes) for b in rel.blocks.values()),
+                     sum(b.rows for b in rel.blocks.values()))
+
+    def _metric_update(self, qrec: QueryRecord, plans: list) -> None:
+        """`AdaptiveSparkPlanExec.onUpdatePlan` of a cached plan: SQLAdaptiveSQLMetricUpdates with the metrics of
+        every node of the new plans (pre-order, down to the query stages they contain; reused nodes keep their
+        ids, new ones get theirs now)."""
+        out: list[SQLPlanMetric] = []
+
+        def visit(n) -> None:
+            ids = allocate_metrics(n, self.accum_ids)
+            out.extend(SQLPlanMetric(d.name, ids[d.key], d.type) for d in sqln.metric_json_order(n.metric_defs()))
+            for c in n.children:
+                visit(c)
+
+        for p in plans:
+            visit(p)
+        self._record("sql_metric_update", (qrec.execution_id, out))
+
+    def cached_on(self, eid: str) -> bool:
+        """The executor's MemoryStore holds blocks of a cached DataFrame."""
+        return any(b.executor == eid for r in self.caches if not r.dropped for b in r.blocks.values())
+
+    def _store_block(self, rel: sqln.CachedRelation, part: int, ex: Executor, block: tuple[int, int, int],
+                     t: int) -> None:
+        """`MemoryStore.putIteratorAsValues`: the partition's CachedBatches stay on the executor that built them."""
+        if part in rel.blocks:
+            raise NotImplementedError(f"cached partition {part} built twice (a retried build task)")
+        size, rows, batches = block
+        rel.blocks[part] = sqln.CachedBlock(ex.id, ex.host.name, size, rows, batches)
+        used = self.storage_used.get(ex.id, 0) + size
+        unified = (ex.heap_bytes - cal.RESERVED_MEMORY) * cal.MEMORY_FRACTION
+        if used > unified * cal.STORAGE_FRACTION:
+            raise NotImplementedError(
+                f"executor {ex.id} would cache {used:,} bytes, more than its storage region "
+                f"({int(unified * cal.STORAGE_FRACTION):,}): blocks dropped to disk or evicted by execution memory "
+                "are not modelled")
+        self.storage_used[ex.id] = used
+        self.storage_log.setdefault(ex.id, []).append((t, used))
+
+    def _unpersist_all(self) -> None:
+        """`df.unpersist()` (non-blocking): SparkListenerUnpersistRDD, then every executor removes its blocks."""
+        for rel in self.caches:
+            if rel.dropped or not rel.built:
+                continue
+            rel.dropped = True
+            self._record("unpersist_rdd", rel.rdd_id)
+            t = self.sim.now
+            for blk in rel.blocks.values():
+                self.storage_used[blk.executor] -= blk.bytes
+            for eid in sorted({b.executor for b in rel.blocks.values()}):
+                self.storage_log[eid].append((t + self.rng.randint(1, 6), self.storage_used[eid]))
+                self.yarn_log.append((t, "rdd_removed", (eid, rel.rdd_id)))
 
     def _plan_event(self, kind: str, qrec: QueryRecord, aqe: AdaptiveExecution) -> None:
         """SQLExecutionStart / SQLAdaptiveExecutionUpdate: the metric ids of new nodes are allocated now."""
@@ -1213,12 +1372,17 @@ class AppRun:
 
     # ------------------------------------------------------------------ jobs and stages
 
-    def _submit_job(self, qi: int, q: SqlQuery, aqe: AdaptiveExecution, qstage, lineage, qrec) -> Signal:
-        """DAGScheduler.submitMapStage (a query stage) or submitJob (the result stage); returns 'materialized'."""
+    def _submit_job(self, qi: int, q: SqlQuery, aqe: AdaptiveExecution, qstage, lineage, qrec,
+                    build: sqln.CachedRelation | None = None) -> Signal:
+        """DAGScheduler.submitMapStage (a query stage) or submitJob (the result stage, or the job that builds a
+        cache: `build`, with `aqe` its cached plan's); returns 'materialized'."""
         now = self.sim.now
         job_id = self.job_ids.next()
         qrec.job_ids.append(job_id)
-        spec = aqe.stage_spec(qstage) if qstage is not None else aqe.final_spec()
+        if build is not None:
+            spec = aqe.cache_spec(build)
+        else:
+            spec = aqe.stage_spec(qstage) if qstage is not None else aqe.final_spec()
         plan_root = qstage.plan if qstage is not None else aqe.root.current
 
         # Re-create the stages of every shuffle this stage depends on (they were cleaned up when their own
@@ -1227,7 +1391,7 @@ class AppRun:
 
         def recreate(exchange: str) -> int:
             orig = self.map_stage_of[exchange]
-            parents = [recreate(x) for x in orig.spec.shuffle_inputs]
+            parents = [recreate(x) for x in orig.spec.parent_exchanges]
             sid = self.stage_ids.next()
             rec = StageRecord(sid, 0, orig.name, orig.details, orig.num_tasks, orig.rdds, parents,
                               "ShuffleMapTask", qi, orig.spec, skipped=True, exchange=exchange, orig=orig,
@@ -1236,7 +1400,7 @@ class AppRun:
             recreated.append(rec)
             return sid
 
-        parent_ids = [recreate(x) for x in spec.shuffle_inputs]
+        parent_ids = [recreate(x) for x in spec.parent_exchanges]
         stage = self._new_stage(qi, q, spec, lineage, parent_ids, plan_root)
         insertion = [stage.stage_id] + [r.stage_id for r in reversed(recreated)]
         stage_ids = scala_int_hashset_order(insertion)
@@ -1350,6 +1514,7 @@ class AppRun:
         self._record("stage_submitted", stage)
         qrec = job.qrec
         preferred = [stage.plans[stage.part(i)].preferred for i in range(stage.num_tasks)]
+        execs = [stage.plans[stage.part(i)].executor for i in range(stage.num_tasks)]
         ts = TaskSet(stage.stage_id, attempt, job.job_id, preferred,
                      on_launch=lambda a, st=stage: self._on_launch(st, a),
                      on_finish=lambda a, st=stage: self._on_finish(st, a),
@@ -1360,7 +1525,8 @@ class AppRun:
                      on_removed=lambda st=stage: self.yarn_log.append((self.sim.now, "taskset_removed", st)),
                      on_resubmitted=lambda a, st=stage: self._on_resubmitted(st, a),
                      on_fetch_failed=lambda a, st=stage: self._on_fetch_failed(st, a),
-                     shuffle_map=stage.task_type == "ShuffleMapTask")
+                     shuffle_map=stage.task_type == "ShuffleMapTask",
+                     pref_executors=execs if any(e is not None for e in execs) else [])
         stage.taskset = ts
         ts.done = self.sim.signal()
         ts.done.wait(lambda: self.sim.after(self._jitter(cal.STAGE_COMPLETE_DELAY_MS), self._stage_completed,
@@ -1506,11 +1672,21 @@ class AppRun:
         # ---- partitions
         plans: list[TaskPlan] = []
         scan = next((s for s in spec.sources if isinstance(s, ScanSource)), None)
+        cached = next((s for s in spec.sources if isinstance(s, CacheSource)), None)
         shuffle_srcs = [s for s in spec.sources if isinstance(s, ShuffleSource)]
         coalesced = False
         if scan is not None:
             for p in self._scan_partitions(scan):
                 plans.append(TaskPlan(p.index, scan=p, preferred=tuple(p.preferred_locations())))
+        elif cached is not None:  # one task per cached partition, preferably where its block is (PROCESS_LOCAL)
+            if len(spec.sources) > 1:
+                raise NotImplementedError("a stage that reads a cache and another input is not modelled")
+            rel = cached.relation
+            hashed = rel.parents[0] if rel.parents else None  # the shuffle the cached partitions come from
+            for i in range(rel.num_partitions):
+                blk = rel.blocks[i]
+                plans.append(TaskPlan(i, cached=blk, preferred=(blk.host,), executor=blk.executor,
+                                      cluster=(hashed, i, i + 1) if hashed else None))
         else:
             exs = [self.exchanges[s.exchange] for s in shuffle_srcs]
             read = next((s.read for s in shuffle_srcs if s.read is not None), None)
@@ -1609,8 +1785,8 @@ class AppRun:
 
     def _job_properties(self, q: SqlQuery, qi: int, stage: StageRecord, spec: StageSpec) -> dict[str, str]:
         p = dict(self.base_props)
-        top_id, top_name = stage.top_scope
-        if not isinstance(spec.sink, WriteSink):
+        if stage.top_scope is not None and not isinstance(spec.sink, (WriteSink, CacheSink)):
+            top_id, top_name = stage.top_scope
             p["spark.rdd.scope"] = f'{{"id":"{top_id}","name":"{top_name}"}}'
             p["spark.rdd.scope.noOverride"] = "true"
         p["spark.job.description"] = q.description
@@ -1645,7 +1821,10 @@ class AppRun:
         first = key not in self.compile_end
         wait = 0.0 if first else max(0.0, self.compile_end[key] - a.launch_time - 5)
         unified = (ex.heap_bytes - cal.RESERVED_MEMORY) * cal.MEMORY_FRACTION
-        env = TaskEnv(ex, data_loc, cold, first, wait, int(unified / ex.cores))
+        # UnifiedMemoryManager: execution memory can't evict cached blocks inside the storage region
+        storage = min(self.storage_used.get(ex.id, 0), unified * cal.STORAGE_FRACTION)
+        env = TaskEnv(ex, data_loc, cold, first, wait, int((unified - storage) / ex.cores),
+                      cache_local=plan.executor is None or plan.executor == ex.id)
         res = simulate_task(st.ctx, plan, env, self.stage_rng[st.stage_id], self.stage_nprng[st.stage_id])
         if first:
             self.compile_end[key] = (a.launch_time + res.deserialize_ms
@@ -1739,6 +1918,8 @@ class AppRun:
                     f"a zombie task of stage {st.stage_id}.{st.attempt} finished partition {part} after attempt "
                     f"{newer[0].attempt} took it over (TaskCommitDenied / markPartitionCompleted not modelled)")
         sink = st.spec.sink
+        if isinstance(sink, CacheSink) and rec.result.cached_block is not None:
+            self._store_block(sink.relation, part, ex, rec.result.cached_block, a.finish_time)
         if isinstance(sink, WriteSink) and rec.result.output_file:
             size, rows = rec.result.output_file
             self.hdfs.write(f"{sink.path}/{self._part_name(st, part)}", size, rows, writer=ex.host.name,

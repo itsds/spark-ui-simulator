@@ -1193,3 +1193,107 @@ Append new decisions at the bottom. Don't rewrite old ones; supersede them.
 - **Consequences:** the solution weighs the layout itself (row-group skipping on files sorted by country instead
   of directories), the price of the extra shuffle, and review / CI checks on a column's cardinality and skew. The
   dates follow Scenario 04's (2026-11-25).
+
+## ADR-056 — Cached DataFrames under AQE, checked against ref04 and a local Spark 3.5.9 run
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** Scenario 13 needs a DataFrame that several actions reuse, without and with `cache()`. ref04 (YARN)
+  has cache/persist over a plain scan, with no exchange in the cached plan. What it can't show is a cached plan with
+  a broadcast join and a sort-merge join under AQE, and what each action posts. A local PySpark 3.5.9 run reuses the
+  enrichment (events x page catalog (broadcast) x customers (sort-merge join), the production schema, 6 M events,
+  24 shuffle partitions) for four actions, without cache (A), with `cache()` (B), with `persist(...)` (C), and
+  measures what a cache costs (D) (`reference/local/cache_reuse.py`, output in `cache_reuse.txt`).
+- **Findings:**
+  - Without cache every action plans the whole lineage again: the write and both aggregates each scan the 6 M
+    events and run both joins (executions 4–6). Exchange reuse works only inside one plan. A job's skipped stages
+    are its own query's map stages.
+  - An aggregate on (`dt`, `customer_id`) over the join needs no exchange: the join's `hashpartitioning(customer_id)`
+    satisfies it, so the aggregation runs in the join's stage (execution 6: the stage reads the join's two shuffles
+    and writes none).
+  - With `cache()`, the first action builds the cache inside its own SQL execution. The cached plan's own
+    `AdaptiveSparkPlanExec` runs synchronously on the query thread, and its jobs carry the outer execution id. It
+    posts `SparkListenerSQLAdaptiveSQLMetricUpdates` (the metrics of each new stage plan, pre-order down to the
+    stage leaves, `metric_json_order`; reused nodes keep their ids) rather than plan updates. The three updates of
+    B1 carry 45, 34 and 11 metrics. Then one job (`submitJob` over the persisted RDD: no `spark.rdd.scope`,
+    ResultTasks, the inner map stages recreated as skipped parents) stores every partition.
+  - Later queries read it as `TableCacheQueryStage` over `InMemoryTableScan` / `InMemoryRelation` (the cached plan
+    printed under it). A warm cache gives a stage update and an immediate replan, with no job.
+  - The cached plan's final stage isn't coalesced: with `canChangeCachedPlanOutputPartitioning` (true),
+    `CacheManager` clones the session with `spark.sql.adaptive.applyFinalStageShuffleOptimizations` and
+    auto-bucketed scans off (bytecode of `CacheManager.getOrCloneSessionWithConfigsOff`). The cache has the join's
+    partitions.
+  - The cached RDD: named after the cached plan's tree string (abbreviated to 1,024 chars), `MEMORY_AND_DISK`
+    deserialized (`StorageLevel(disk, memory, deserialized, 1 replicas)` in the explain), call site = the building
+    action. A read reports the whole block as input bytes and one input record per CachedBatch (10,000 rows).
+  - `unpersist()` posts `SparkListenerUnpersistRDD` right after the action's `SQLExecutionEnd`. The ContextCleaner
+    posts a second one later, when the driver GCs the RDD.
+  - Executor log lines (ref04): `MemoryStore: Block rdd_X_Y stored as values in memory (estimated size …, free …)`,
+    `Executor: 1 block locks were not released by task …` + `[rdd_X_Y]`, `BlockManager: Found block rdd_X_Y
+    locally`, `BlockManager: Removing RDD N`. The driver logs no `BlockManagerInfo` lines for them.
+  - Cost (D): building a cache of the enriched rows added 4,633 ns per row (16 columns: ~290 ns per value; CPU, no
+    I/O), reading every column back cost 198 ns per row, and a Parquet scan of the same rows 636 ns. The
+    MemoryStore held 49.6 B per row against a sizeInBytes estimate of 119.2.
+- **Consequences:** ADR-057 implements this. Dynamic allocation keeps executors with cached blocks
+  (`cachedExecutorIdleTimeout` is infinite by default).
+
+## ADR-057 — The simulator's cache model
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** ADR-056's behaviour, in the planner, the runtime, the event log and the container logs, without
+  changing any existing scenario.
+- **Decision:**
+  - DSL and planner: `DataFrame.cache()` registers a `CachedRelation`: its own `AdaptiveExecution` (stage names
+    `c<k>.`, no final-stage shuffle optimization) and the RDD name. Later plans that contain the DataFrame get
+    `InMemoryTableScan` (inner children: `InMemoryRelation` and the cached plan) under a `TableCacheQueryStage`;
+    `unpersist_after` on a query drops it after its `SQLExecutionEnd`.
+  - Runtime: the first query that needs the relation runs the cached plan's stages inside its own execution
+    (`_build_cache`: inner jobs, `SQLAdaptiveSQLMetricUpdates`, then the build job, `CACHE_BUILD_JOB_LAG_MS` after
+    the last map stage). Its tasks (`CacheSink`) store their partition on their executor (`CachedBlock`: bytes =
+    rows x the columns' stats size x `CACHE_COMPRESSED_SHARE`, batches of `CACHE_BATCH_ROWS`). Reads
+    (`CacheSource`) are one task per block, `PROCESS_LOCAL` on the executor holding it (the TaskScheduler's
+    executor-level locality: `pref_executors`, `for_executor`); a remote read pays the fetch. CPU:
+    `CACHE_BUILD_NS_PER_VALUE` and `CACHE_READ_NS_PER_VALUE` [ref]. Execution memory per task is what the unified
+    region leaves after storage (at most the storage region). Executor metrics carry the storage memory.
+  - Storage guard: a block that would take an executor's cached bytes past its storage region
+    (`spark.memory.storageFraction` of the unified region) raises `NotImplementedError`. Eviction by execution
+    memory, blocks dropped to disk (`MEMORY_AND_DISK`) and recomputation of lost blocks are not modelled. So a
+    cache must fit in the storage regions (Scenario 13's fits on 24g executors, not on 16g).
+  - Event log: `SQLAdaptiveSQLMetricUpdates` with new accumulator definitions, `UnpersistRDD`, the cached RDD in the
+    RDD infos of the stages that build and read it, no `spark.rdd.scope` on the build job. Container logs: the
+    stored, lock, found and removing lines of ADR-056.
+  - Refused rather than guessed: two caches built by one query, an executor holding cached blocks being lost
+    (blocks would have to be recomputed), a retried build task.
+- **Consequences:** every existing scenario's event logs and container logs are byte-identical (all 11
+  regenerated and compared). Not modelled: the ContextCleaner's second `UnpersistRDD`, `persist()` with other
+  storage levels (`DISK_ONLY`, serialized), `localCheckpoint`, eviction and disk blocks, the Storage tab's
+  per-block page beyond what the RDD infos give. `CACHE_COMPRESSED_SHARE` comes from local keys that sit close
+  together after the join's sort: on the optimistic side for production keys.
+
+## ADR-058 — Scenario 13: the aggregates recompute the `enriched` DataFrame
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** the backlog's 13 was "a workload reusing a DataFrame; cache / persist, the Storage tab". The classic
+  mistake is reusing a DataFrame across actions without realizing that each action recomputes it. The classic
+  answer, "add `cache()`", isn't always the best fix.
+- **Decision:** a code change as the cause (workload params `aggregates_from` and `funnel_by_campaign`), no fault.
+  Release 2.7 (BI-3150, deployed 2026-12-04 15:05) adds a campaign column to the funnel and makes both aggregates
+  group the `enriched` DataFrame instead of reading `events_enriched` back. Last good 2026-12-04 (app 53781,
+  dt=2026-12-03, 5.6 min); incident 2026-12-05 (app 53958, 11.2 min): three scans of the day's 1.2 TiB of raw
+  events (5,233 tasks each), both joins three times, task time 12.5 h → 26.6 h. Side effects that follow:
+  `daily_funnel` writes 2,400 files of ~17 KiB (its 1.38 M groups' partial aggregates are 50 MB per reducer, too
+  big to coalesce), and `customer_daily_activity` writes 1,200 (no exchange of its own: the join's partitions,
+  coalesced in pairs). 15 evidence values (`tests/test_scenario13_hs.py`). Verified: reading the table back with the
+  campaign column (5.9 min) is the fix. `cache()` + `unpersist()` works on 24g executors (8.4 min: the build costs
+  2.4 min against the 44-s write stage, and 214.9 GiB of batches) and doesn't fit the storage regions on 16g.
+  Recomputing without the campaign column still takes 9.2 min.
+- **Known limitation, deferred:** a shuffle's reduce-partition split is drawn per map task, so the same exchange
+  run again on the same data spreads its rows a little differently. The incident's three sort-merge joins report
+  4,075,048,651 / …677 / …654 rows where real Spark would report one number. Making the draw a function of the data
+  (and summing a coalesced task's matches per original reducer) changes every scenario's bytes, so it waits for a
+  re-baseline session. The evidence quotes only data-determined counts (the scans, the broadcast join), and the
+  solution names the limit.
+- **Consequences:** the solution compares the two fixes on cost (memory, CPU to build, bytes read) and answers the
+  "skipped stages mean reuse" myth with the jobs' own stages. The dates follow Scenario 15's.

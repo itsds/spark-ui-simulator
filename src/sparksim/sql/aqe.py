@@ -33,6 +33,8 @@ from ..model.workload import (
 )
 from ..model.workload import (
     BroadcastSink,
+    CacheSink,
+    CacheSource,
     FinalAggregate,
     Op,
     PartialAggregate,
@@ -54,17 +56,19 @@ from ..model.workload import (
     SortMergeJoin as SMJOp,
 )
 from .dataframe import LNode, PlanContext, infer_filters, plan_physical
-from .expr import unsafe_row_bytes
+from .expr import cache_stats_bytes, unsafe_row_bytes
 from .nodes import (
     AdaptiveSparkPlan,
     AQEShuffleRead,
     BroadcastExchange,
     BroadcastHashJoin,
+    CachedRelation,
     ColumnarToRow,
     DataWritingCommand,
     FileSourceScan,
     Filter,
     HashAggregate,
+    InMemoryTableScan,
     InputAdapter,
     Project,
     QueryStage,
@@ -72,6 +76,7 @@ from .nodes import (
     Sort,
     SortMergeJoin,
     SparkPlan,
+    TableCacheQueryStage,
     WholeStageCodegen,
     WriteFiles,
 )
@@ -85,18 +90,24 @@ def stage_name(stage: QueryStage) -> str:
 
 
 class AdaptiveExecution:
-    def __init__(self, query: LNode, ctx: PlanContext, coalescer: Coalescer, name_prefix: str = ""):
+    def __init__(self, query: LNode, ctx: PlanContext, coalescer: Coalescer, name_prefix: str = "",
+                 final_stage_shuffle_opt: bool = True):
         self.name_prefix = name_prefix  # makes stage names unique across the app's executions
         infer_filters(query)
         self.logical = query
         self.ctx = ctx
         self.coalescer = coalescer
+        # spark.sql.adaptive.applyFinalStageShuffleOptimizations: the CacheManager turns it off for a cached plan
+        # (spark.sql.optimizer.canChangeCachedPlanOutputPartitioning=false), so the cached partitions keep the
+        # shuffle's partitioning: no coalesced read in its final stage
+        self.final_stage_shuffle_opt = final_stage_shuffle_opt
         initial = plan_physical(query, ctx)
         self.root = AdaptiveSparkPlan(initial, initial.output())
         self.stage_counter = 0
         self.codegen_counter = 0
         self.all_materialized = False
         self.stages: list[QueryStage] = []
+        self.last_new: list[QueryStage] = []  # the last round's new stages, in plan order (createQueryStages)
 
     # ------------------------------------------------------------------ the loop's steps
 
@@ -105,6 +116,7 @@ class AdaptiveExecution:
         self.root.current = plan
         self.all_materialized = mat
         self.stages.extend(new)
+        self.last_new = list(new)
         # SPARK-33933: broadcast stages are materialized first
         return sorted(new, key=lambda s: not s.broadcast)
 
@@ -115,7 +127,9 @@ class AdaptiveExecution:
 
     def finalize(self) -> SparkPlan:
         """The result stage: optimizeQueryStage(isFinalStage = true) + postStageCreationRules."""
-        plan = self._optimize_stage(self.root.current)
+        plan = self.root.current
+        if self.final_stage_shuffle_opt:
+            plan = self._optimize_stage(plan)
         plan = apply_columnar(plan, self.ctx)
         plan = self._collapse(plan)
         self.root.current = plan
@@ -125,6 +139,12 @@ class AdaptiveExecution:
     # ------------------------------------------------------------------ createQueryStages
 
     def _create(self, p: SparkPlan) -> tuple[SparkPlan, bool, list[QueryStage]]:
+        if isinstance(p, InMemoryTableScan):  # always a new stage, never reported as materialized (3.5)
+            st = TableCacheQueryStage(self.stage_counter, p)
+            st.name = f"{self.name_prefix}qs{st.stage_id}"
+            self.stage_counter += 1
+            self.ctx.stages[p.key] = st
+            return st, False, [st]
         if isinstance(p, (ShuffleExchange, BroadcastExchange)):
             child, mat, new = self._create(p.children[0])
             np_ = p.with_new_children([child], self.ctx.plan_ids)
@@ -155,7 +175,7 @@ class AdaptiveExecution:
 
     def _optimize_stage(self, plan: SparkPlan) -> SparkPlan:
         """CoalesceShufflePartitions: one coalesce group (no Union in our plans)."""
-        leaves = [n for n in plan.walk() if isinstance(n, QueryStage) and not n.broadcast]
+        leaves = [n for n in plan.walk() if isinstance(n, QueryStage) and n.shuffle]
         if not leaves:
             return plan
         if any(getattr(s.plan, "origin", "ENSURE_REQUIREMENTS") not in ShuffleExchange.COALESCIBLE for s in leaves):
@@ -165,7 +185,7 @@ class AdaptiveExecution:
             return plan
 
         def rewrite(n: SparkPlan) -> SparkPlan:
-            if isinstance(n, QueryStage) and not n.broadcast:
+            if isinstance(n, QueryStage) and n.shuffle:
                 return AQEShuffleRead(n, ranges)
             return n.with_new_children([rewrite(c) for c in n.children], self.ctx.plan_ids)
 
@@ -201,6 +221,14 @@ class AdaptiveExecution:
             sink = ShuffleSink(stage_name(stage), ex.key_space, ex.num_partitions, ex.unique_keys, node=ex)
         stage.engine_stage = stage_name(stage)
         return b.spec(stage_name(stage), sink)
+
+    def cache_spec(self, relation: CachedRelation) -> StageSpec:
+        """The job that builds a cache: the cached plan's final stage, its rows stored as CachedBatches."""
+        root = self.root.current
+        b = _chain(root)
+        attrs = relation.attrs
+        sink = CacheSink(f"{self.name_prefix}build", round(cache_stats_bytes(attrs), 2), len(attrs), relation)
+        return b.spec(f"{self.name_prefix}build", sink)
 
     def final_spec(self) -> StageSpec:
         root = self.root.current
@@ -260,6 +288,8 @@ def _op(n: SparkPlan) -> Op:
     elif isinstance(n, HashAggregate):
         mk = FinalAggregate if n.final else PartialAggregate
         op = mk(n.groups, out_row_bytes=out_bytes, buffer_bytes=n.buffer_bytes, **kw)
+        if n.clustered:
+            op = replace(op, clustered=True)
     else:
         raise TypeError(f"no cost model for {n.node_name}")
     return replace(op, node=n)
@@ -273,6 +303,10 @@ def _chain(n: SparkPlan) -> _Branch:
     if isinstance(n, AQEShuffleRead):
         st = n.children[0]
         return _Branch([ShuffleSource(stage_name(st), unsafe_row_bytes(st.output()), node=st.plan, read=n)], [[]])
+    if isinstance(n, TableCacheQueryStage):
+        scan = n.plan
+        return _Branch([CacheSource(scan.relation, unsafe_row_bytes(scan.output()), len(scan.output()), node=scan)],
+                       [[]])
     if isinstance(n, QueryStage):
         assert not n.broadcast
         return _Branch([ShuffleSource(stage_name(n), unsafe_row_bytes(n.output()), node=n.plan)], [[]])

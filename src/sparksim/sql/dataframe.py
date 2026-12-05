@@ -54,18 +54,25 @@ from .expr import (
     unwrap_date_cast,
 )
 from .nodes import (
+    AdaptiveSparkPlan,
+    AQEShuffleRead,
     BroadcastExchange,
     BroadcastHashJoin,
+    ColumnarToRow,
     DataWritingCommand,
     FileSourceScan,
     Filter,
     HashAggregate,
+    InMemoryTableScan,
+    InputAdapter,
     Project,
+    QueryStage,
     Relation,
     ShuffleExchange,
     Sort,
     SortMergeJoin,
     SparkPlan,
+    WholeStageCodegen,
     WriteCommand,
     WriteFiles,
 )
@@ -246,6 +253,19 @@ class LRepartition(LNode):
 
 
 @dataclass(eq=False)
+class LCached(LNode):
+    """`df.cache()`: the CacheManager holds the DataFrame's plan; queries over it read an `InMemoryRelation`.
+    Its plan is optimized and planned on its own (`relation`, created the first time a query is planned), so the
+    queries above don't see into it (no filter is pushed or inferred through it)."""
+
+    child: LNode
+    relation: object = None  # nodes.CachedRelation
+
+    def output(self):
+        return self.child.output()
+
+
+@dataclass(eq=False)
 class LWrite(LNode):
     child: LNode
     path: str
@@ -273,6 +293,7 @@ class SparkSession:
     def __init__(self, ids: ExprIds, conf: dict[str, str] | None = None):
         self.ids = ids
         self.conf = conf or {}
+        self.memo: dict = {}  # DataFrames a script defines once and uses in several actions
 
     @property
     def shuffle_partitions(self) -> int:
@@ -355,6 +376,9 @@ class DataFrame:
                 if side is None:
                     raise ValueError("where(): a predicate over both sides of a join is not pushed down")
                 n = side
+            elif isinstance(n, LCached):
+                raise NotImplementedError("where() over a cached DataFrame (InMemoryTableScan's batch pruning) is "
+                                          "not modelled")
             else:
                 return self._relation_of(cond.refs()), cond
 
@@ -396,6 +420,10 @@ class DataFrame:
         (REPARTITION_BY_NUM). Columns by name or expressions over this DataFrame's columns."""
         keys = [self[c] if isinstance(c, str) else c for c in cols]
         return DataFrame(self.spark, LRepartition(self.plan, keys, num_partitions, key_space))
+
+    def cache(self) -> DataFrame:
+        """`df.cache()` (MEMORY_AND_DISK): the actions over the returned DataFrame share one cached copy."""
+        return DataFrame(self.spark, LCached(self.plan))
 
     def write_parquet(self, path: str, partition_by: list[str], sink: WriteSink, path_option: str | None = None,
                       mode: str = "Overwrite") -> LWrite:
@@ -478,6 +506,7 @@ class PlanContext:
     stages: dict = field(default_factory=dict)  # exchange key -> QueryStage (AQE re-planning)
     broadcast_threshold: int = 10 * 1024 * 1024
     dataset_stats: dict = field(default_factory=dict)  # table root -> estimated bytes (join strategy)
+    cache: object = None  # Callable[[LCached], CachedRelation]: CacheManager.cacheQuery (plans the cached query)
 
 
 def exchange_key(n: LNode, kind: str, keys: list[Attr]) -> tuple:
@@ -591,6 +620,22 @@ def _plan(n: LNode, ctx: PlanContext, required: list[Attr] | None) -> SparkPlan:
     if isinstance(n, LAggregate):
         return _plan_aggregate(n, ctx)
 
+    if isinstance(n, LCached) and not (n.relation is not None and n.relation.dropped):
+        key = ("cache", id(n))
+        stage = ctx.stages.get(key)
+        if stage is not None:
+            return stage
+        if n.relation is None:
+            n.relation = ctx.cache(n)
+        req = required if required is not None else n.output()
+        scan = InMemoryTableScan(_ordered(req, n.relation.attrs), n.relation)
+        scan.key = key
+        scan.logical = n
+        return scan
+
+    if isinstance(n, LCached):  # unpersisted: the DataFrame's own plan again
+        return _plan(n.child, ctx, required)
+
     if isinstance(n, LRepartition):
         req = required if required is not None else n.output()
         refs = [a for k in n.keys for a in k.refs()]
@@ -628,6 +673,36 @@ def _key_space(n: LJoin, right: bool) -> KeySpace | None:
     return getattr(n, "key_space", None)
 
 
+def output_partitionings(p: SparkPlan) -> list[list]:
+    """`outputPartitioning` as the hash keys it can be described by (a `PartitioningCollection` has several; an
+    unknown partitioning none): an Exchange's, kept by the operators above it while their output has the keys."""
+    if isinstance(p, ShuffleExchange):
+        return [list(p.keys)]
+    if isinstance(p, QueryStage):
+        return output_partitionings(p.plan) if not p.broadcast else []
+    if isinstance(p, InMemoryTableScan):  # the cached plan's (AdaptiveSparkPlanExec: its initial plan's)
+        return output_partitionings(p.relation.aqe.root)
+    if isinstance(p, AdaptiveSparkPlan):
+        return output_partitionings(p.initial)
+    if isinstance(p, (SortMergeJoin, BroadcastHashJoin)):
+        sides = p.children if isinstance(p, SortMergeJoin) else p.children[:1]  # a broadcast join: the streamed side
+        parts = [k for c in sides for k in output_partitionings(c)]
+    elif isinstance(p, (Sort, Filter, Project, HashAggregate, AQEShuffleRead, WholeStageCodegen, InputAdapter,
+                        ColumnarToRow)):
+        parts = output_partitionings(p.children[0])
+    else:
+        return []
+    out = {a.expr_id for a in p.output()}
+    return [k for k in parts if all(getattr(e, "expr_id", None) in out for e in k)]
+
+
+def _clustered(child: SparkPlan, keys: list[Attr]) -> bool:
+    """HashPartitioning.satisfies(ClusteredDistribution(keys)): the partitioning's keys are among the grouping keys
+    (spark.sql.requireAllClusterKeysForDistribution=false), so EnsureRequirements adds no exchange."""
+    ids = {k.expr_id for k in keys}
+    return any(all(getattr(e, "expr_id", None) in ids for e in part) for part in output_partitionings(child))
+
+
 def _plan_aggregate(n: LAggregate, ctx: PlanContext) -> SparkPlan:
     ids = ctx.spark.ids
     distinct = [a for a in n.aggs if a.func.distinct]
@@ -647,6 +722,17 @@ def _plan_aggregate(n: LAggregate, ctx: PlanContext) -> SparkPlan:
 
     results = list(n.keys) + [Alias(agg_expr(a).result_attr, a.name, a.alias_id) for a in n.aggs]
     key = exchange_key(n, "shuffle", n.keys)
+    if _clustered(child, n.keys):  # the input is already hash partitioned on (some of) the keys
+        if distinct:
+            raise NotImplementedError("a distinct aggregate over input clustered on its keys is not modelled")
+        aes = [agg_expr(a) for a in n.aggs]
+        buffers = list(n.keys) + [b for e in aes for b in e.buffer]
+        partial = HashAggregate(n.keys, [(e, "partial") for e in aes], buffers, child, groups=n.groups,
+                                ns_per_row=n.ns, clustered=True)
+        final = HashAggregate(n.keys, [(e, "final") for e in aes], results, partial, groups=n.groups, ns_per_row=n.ns,
+                              final=True, clustered=True)
+        final.logical = n
+        return final
     if not distinct:
         aes = [agg_expr(a) for a in n.aggs]
         stage = ctx.stages.get(key)
@@ -702,3 +788,4 @@ class SqlQuery:
     # Where the action is in the PySpark script (the traceback when it raises): line number and source line.
     source_line: int = 0
     source: str = ""
+    unpersist_after: bool = False  # the script unpersists its cached DataFrames after this action

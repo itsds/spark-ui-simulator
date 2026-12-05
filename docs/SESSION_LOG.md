@@ -735,3 +735,60 @@ what was done, what's next, gotchas.
   - The harness required branch `claude/friendly-bohr-ejh94q`.
 - **Still open:** AQE's skew splits (the `REBALANCE` fix; Scenario 01's skew join), the parallel listing job,
   per-file encoding inflation of tiny output files, `sortWithinPartitions`.
+
+## 2026-12-05 (evening) — Phase 10: Scenario 13 (missing cache / recomputation), cached DataFrames
+
+- **Done:**
+  - PR #18 (Scenario 15) merged; the branch was synced with main, and this session went on with Scenario 13, next
+    in the roadmap's order.
+  - Checked on real Spark 3.5.9 first (ADR-056): ref04's event log (cache/persist over a scan), then a local run that
+    reuses the enrichment for four actions without cache, with `cache()`, with `persist(...)`, and measures what a
+    cache costs (`reference/local/cache_reuse.py` + `.txt`). No reuse across actions without cache; the activity
+    aggregate needs no exchange over the join; a cold cache's inner AQE jobs + `SQLAdaptiveSQLMetricUpdates` (45 /
+    34 / 11 metrics) + the build job; `TableCacheQueryStage` / `InMemoryTableScan` / `InMemoryRelation`; no
+    final-stage coalescing in a cached plan (`CacheManager` turns `applyFinalStageShuffleOptimizations` off:
+    bytecode); the cached RDD's name, level and call site; `UnpersistRDD`; the executors' block lines; 4,633 ns per
+    row to build, 198 ns to read back.
+  - Simulator (ADR-057): `DataFrame.cache()`, `CachedRelation`, the build inside the first action's execution,
+    `CacheSink` / `CacheSource`, executor-level locality in the TaskScheduler (`PROCESS_LOCAL`), storage memory
+    against execution memory and in the executor metrics, the storage-region guard (eviction / disk not modelled),
+    `unpersist`, dynamic allocation keeping executors with cached blocks, `MemoryStore` / `BlockManager` lines in
+    the executors' logs, calibration `CACHE_*` [ref]/[spark]/[norm]. Workload params `aggregates_from` (`table`,
+    `dataframe`, `dataframe_cached`) and `funnel_by_campaign`. All 11 existing scenarios regenerate byte-identical
+    (event logs and container logs; only the manifest's fingerprints change).
+  - Scenario 13 (ADR-058): release 2.7 groups the `enriched` DataFrame instead of reading `events_enriched` back,
+    plus BI-3150's campaign column. Last good 2026-12-04 (app 53781, 5.6 min), incident 2026-12-05 (app 53958,
+    11.2 min): three scans of the raw events, both joins three times, task time 12.5 → 26.6 h, 2,400 / 1,200 small
+    files. Ticket (Airflow SLA, BI, FinOps; the channel: revert the campaign column, Friday traffic, `.cache()`,
+    "skipped stages mean reuse"), 8 hints, solution with 15 evidence values (`scripts/evidence.py` S13,
+    `tests/test_scenario13_hs.py`), both fixes compared, interview answer. `tests/test_scenario13.py` (14 tests):
+    the cause, the params' checks, the local reference, every action recomputing, the durations, no cache, the
+    activity's missing exchange, the read-back fix (5.9 min), the campaign red herring (9.2 min without it), the
+    cache on 24g (8.4 min, build 2.4 min, PROCESS_LOCAL reads, `UnpersistRDD`), the cached plan's tree equal to
+    real Spark's line for line, and the 16g refusal.
+  - Docs: ROADMAP, SCENARIOS, README, ARCHITECTURE, CLAUDE.md (layout line), ADR-056–058.
+  - `uv run pytest`: 393 passed (19.5 min, integration included); `uv run ruff check .` clean.
+- **Next:** 10 (Python UDF bottleneck: `BatchEvalPython` / `ArrowEvalPython` plan nodes, Python worker cost and
+  logs; ref06 has them for real). Two re-baseline items wait for a session of their own, with ADR-053's per-file
+  cost: shuffle blocks as a function of the data (ADR-058) and the explain after a replan (below).
+- **Gotchas:**
+  - A shuffle's reduce-partition split is drawn per map task: the same exchange run twice on the same data spreads
+    its rows a little differently, so the incident's three sort-merge joins report 4,075,048,651 / …677 / …654
+    rows. Real Spark would print one number. Scans and broadcast joins are exact (data-determined); the evidence
+    quotes only those, and the solution names the limit.
+  - Found, pre-existing, deferred: after an AQE replan real Spark's Initial Plan reuses the current plan's operator
+    ids for every scan (ref01's query 0: `Scan parquet (1)`, `(4)`, `(13)` in both). The simulator reuses the page
+    catalog's and the customers' but gives the initial plan's events scan a new id (`Scan parquet (27)` in
+    Scenario 13's query 0). Fixing it changes every scenario's plan text.
+  - The Executors tab's "Storage Memory" max (9.4 GiB on a 16g executor) is the whole unified region. Only the
+    storage half (4.7 GiB) is safe from eviction. The simulator's guard uses the half, so Scenario 13's cache
+    (214.9 GiB) needs 24g executors.
+  - A cache read reports the whole block as input bytes (and one record per 10,000-row batch), whatever columns it
+    decodes: the cache variant's three read stages each show 214.9 GiB.
+  - `reference/local/cache_reuse.txt` prints a plan's tree and its operator blocks without a blank line between
+    them; split at the first `(n) ` line to compare trees.
+  - The Executors tab formats bytes with utils.js (`1 TiB`), the Scala pages with `Utils.bytesToString`
+    (`1030.0 GiB`): evidence uses `fmt_bytes_js` for the Executors tab's totals.
+  - The harness required branch `claude/amazing-davinci-evnuc5`.
+- **Still open:** eviction and disk blocks (`MEMORY_AND_DISK` beyond the storage region), other storage levels,
+  `localCheckpoint`, the ContextCleaner's second `UnpersistRDD`, the two re-baselines above.
