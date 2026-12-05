@@ -792,3 +792,74 @@ what was done, what's next, gotchas.
   - The harness required branch `claude/amazing-davinci-evnuc5`.
 - **Still open:** eviction and disk blocks (`MEMORY_AND_DISK` beyond the storage region), other storage levels,
   `localCheckpoint`, the ContextCleaner's second `UnpersistRDD`, the two re-baselines above.
+
+## 2026-12-05 (night) — Phase 10: Scenario 10 (Python UDF bottleneck), Python UDFs in SQL
+
+- **Done:**
+  - PR #19 (Scenario 13) merged. This session went on with Scenario 10, next in the roadmap's order.
+  - Checked on real Spark 3.5.9 first (ADR-059): ref06's Python plan nodes and `Times:` lines, then a local run of
+    the enrichment's scan stage with the campaign column computed 12 ways (`reference/local/python_udf.py` +
+    `.txt`): the native regexp, the release's row UDF, both Arrow confs, `useArrow`, a struct UDF, pandas UDFs, the
+    native `parse_url` fix, trivial UDFs. Covered:
+    - the plan: Projects below and above the node, deduplicated arguments, literals sent per row, `pythonUDF<i>`;
+    - the codegen split and its durations (the writer's time, twice);
+    - the eager metrics, and every byte of data sent and returned;
+    - cost per row, and CPU time staying flat;
+    - which conf changes a UDF's eval type (`pythonUDF.arrow.enabled`, read at `F.udf` time) and which doesn't
+      (`arrow.pyspark.enabled`);
+    - worker boot / init / reuse, and Arrow's allocator lines;
+    - the native fix's plan (`ParseUrl` is a `CodegenFallback`) and its values (20,000 URLs agree).
+  - Simulator (ADR-060):
+    - `PythonUDF` expressions, and `EvalPython` (`BatchEvalPython` / `ArrowEvalPython`) planned as
+      `ExtractPythonUDFs` does; codegen-fallback Projects;
+    - the `python` op's `PythonCost` (bytes each way, worker wall time, GC, the task thread's row rebuild);
+    - worker boot / init / reuse per executor core;
+    - the node's SQL metrics and the codegen durations around it, and its RDD scopes;
+    - `Times:` and Arrow allocator lines in the executor logs;
+    - calibration `PY_*` / `ARROW_*` / `PARSE_URL_DECODE_NS` / `UTM_PARAM_PY_NS` [ref]/[spark];
+    - workload param `utm_columns` (`campaign`, `python`, `python_arrow`, `pandas`, `native`).
+
+    All existing scenarios regenerate byte-identical (event logs and container logs; only the manifest's
+    fingerprints change).
+  - Scenario 10 (ADR-061): release 2.8 (BI-3188) computes five UTM columns with `utm_param(page_url, F.lit(...))`.
+    - Last good 2026-12-08 (app 54493, 5.9 min); incident 2026-12-09 (app 54671, 16.3 min).
+    - 4.13 B rows through a `BatchEvalPython`: 897 GiB sent, 233 B per row.
+    - Stage 2: run time 9.4 → 36.5 h, CPU time 7.1 → 6.9 h.
+    - Ticket: the Airflow SLA, BI, and the job-metrics dashboard's flat CPU. The channel suggests HDFS, a port to
+      Scala, Arrow, a pandas UDF and 80 executors.
+    - 8 hints, and a solution with 14 evidence values (`scripts/evidence.py` S10, `tests/test_scenario10_hs.py`),
+      the fix and the non-fixes verified, and an interview answer.
+    - `tests/test_scenario10.py` (17 tests): the cause, the params' checks, the local reference (calibration
+      included), the plan against real Spark's line for line, the durations, CPU flat, every row through Python,
+      the workers, the codegen durations, the native fix (9.0 min, CPU 14.7 h, its plan against real G), Arrow
+      conf no change, Arrow / pandas slower (19.7 / 19.1 min), 80 executors (8.8 min, ~47 vcore-hours).
+  - Fixed in the local reference report: its "plans C and D equal B" check printed False because the JVM's
+    object hashes weren't stripped. With them stripped, the plans are identical. `--check` re-runs the value check
+    alone, and the report now prints it.
+  - Docs: ROADMAP, SCENARIOS, README, ARCHITECTURE, CLAUDE.md (layout line), ADR-059–061.
+  - `uv run pytest`: 411 passed (22 min, integration included); `uv run ruff check .` clean.
+- **Next:** 11 (Driver bottleneck: driver-side time between jobs, `collect` / `toPandas` result sizes; ref07 has it
+  for real). Three re-baseline items wait for a calibration session of their own:
+  - ADR-053's per-file cost;
+  - ADR-058's shuffle blocks as a function of the data;
+  - ADR-061's [norm] vs [ref] gap.
+
+  The explain-after-replan item is still open too.
+- **Gotchas:**
+  - The stage page doesn't show Executor CPU Time (stagepage.js has no CPU column). Only the REST API has
+    `executorCpuTime` (ns) and `executorRunTime` (ms), so the ticket quotes a dashboard built on the REST API, and
+    the evidence uses REST too.
+  - The codegen stage under a Python node reports about twice the tasks' time (real Spark: 109.8 s for 61.7 s of
+    tasks). Don't read it as scan time.
+  - The calibration's per-row numbers in `python_udf.txt` are per *input* row (4 M). The node's costs apply per
+    row through it (3,720,382 after the bot filter). `PARSE_URL_DECODE_NS` (1,585) is per row through the Project.
+    The CPU per byte (1.6) is a fit across H1/H2/H3/B, whose rounds scatter by about 100 ns per row.
+  - [norm] JVM costs are ~4.2x the local box, while Python's [ref] costs are unscaled (ADR-061). S10 understates
+    Python's share; the fix is deferred because it re-baselines.
+  - `url_decode` throws on a malformed `%` escape on 3.5; the solution says to check before shipping the fix.
+  - BatchEvalPython's metric ids are lower than the other metrics *of its stage* only. Earlier query stages'
+    metrics (the broadcast's) were allocated before it.
+  - The harness required branch `claude/amazing-davinci-evnuc5`.
+- **Still open:** Python nodes in a join's build side, workers' memory (`spark.executor.pyspark.memory` /
+  overhead), `spark.python.worker.reuse=false`, struct-returning UDFs, MapInPandas / grouped pandas UDFs, the
+  re-baselines above.

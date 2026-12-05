@@ -481,6 +481,7 @@ class AppRun:
         self.map_stage_of: dict[str, StageRecord] = {}  # exchange -> the stage that wrote it
         self.log: list[tuple[int, str, object]] = []  # (time, kind, payload) in simulation order
         self.exec_launched: dict[str, int] = {}
+        self.py_workers: dict[str, int] = {}  # Python UDF tasks launched per executor (its first `cores` fork workers)
         self.exec_stages: dict[str, set[int]] = {}  # stages that ran tasks on each executor
         self.task_records: dict[int, TaskRecord] = {}
         self.compile_end: dict[tuple[int, int, str], int] = {}
@@ -1177,7 +1178,8 @@ class AppRun:
             stats[d.path] = sum(f.size for f in self.hdfs.list_tree(d.path))
         threshold = self.conf_bytes("spark.sql.autoBroadcastJoinThreshold", 10 * MiB)
         return PlanContext(self.spark, self.plan_ids, dataset_stats=stats,
-                           broadcast_threshold=threshold if threshold >= 0 else -1, cache=self._new_cache)
+                           broadcast_threshold=threshold if threshold >= 0 else -1, cache=self._new_cache,
+                           accum_ids=self.accum_ids)
 
     # ------------------------------------------------------------------ cached DataFrames
 
@@ -1823,8 +1825,13 @@ class AppRun:
         unified = (ex.heap_bytes - cal.RESERVED_MEMORY) * cal.MEMORY_FRACTION
         # UnifiedMemoryManager: execution memory can't evict cached blocks inside the storage region
         storage = min(self.storage_used.get(ex.id, 0), unified * cal.STORAGE_FRACTION)
+        py_worker = ""
+        if st.spec.python:  # PythonWorkerFactory: a worker per concurrent task, reused by the next task (FIFO)
+            n = self.py_workers.get(ex.id, 0)
+            py_worker = "fresh" if n < ex.cores else "reused"
+            self.py_workers[ex.id] = n + 1
         env = TaskEnv(ex, data_loc, cold, first, wait, int((unified - storage) / ex.cores),
-                      cache_local=plan.executor is None or plan.executor == ex.id)
+                      cache_local=plan.executor is None or plan.executor == ex.id, py_worker=py_worker)
         res = simulate_task(st.ctx, plan, env, self.stage_rng[st.stage_id], self.stage_nprng[st.stage_id])
         if first:
             self.compile_end[key] = (a.launch_time + res.deserialize_ms

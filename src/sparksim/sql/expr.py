@@ -226,12 +226,49 @@ class Func(Expr):
     native_bytes: int = 0
     native_log: tuple[str, str] | None = None
     native_scope: str = "task"  # "task": every task holds its own; "executor": one per JVM, kept once opened
+    # A `CodegenFallback` expression (e.g. ParseUrl): the Project that evaluates it isn't code-generated, so the
+    # whole-stage-codegen pipeline is split around it (CollapseCodegenStages checks `supportCodegen`).
+    codegen_fallback: bool = False
 
     def children(self):
         return tuple(a for a in self.args if isinstance(a, Expr))
 
     def __str__(self) -> str:
         return f"{self.name}({', '.join(str(a) for a in self.args)})"
+
+
+# PythonEvalType
+SQL_BATCHED_UDF, SQL_ARROW_BATCHED_UDF, SQL_SCALAR_PANDAS_UDF = 100, 101, 200
+
+
+@dataclass(eq=False)
+class PythonUDF(Expr):
+    """`PythonUDF`: a function of the PySpark script, evaluated by Python workers. Printed with its result id,
+    `utm_param(page_url#7, utm_source)#20` (the Python function's `__name__`; a literal argument prints raw).
+
+    `ExtractPythonUDFs` moves it out of the Project into a BatchEvalPython (row UDFs, eval type 100) or an
+    ArrowEvalPython (101: `useArrow=True`; 200: pandas UDFs) below it. The rest is for the cost model: the
+    function's own time per call in the worker, the share of rows it returns None for, and the average UTF-8
+    length of its result over all rows (`avg_bytes`, as for columns)."""
+
+    name: str
+    args: tuple = ()
+    dtype: str = "string"
+    result_id: int = -1
+    eval_type: int = SQL_BATCHED_UDF
+    avg_bytes: float = 0.0
+    py_ns: float = 0.0
+    null_share: float = 0.0
+
+    def children(self):
+        return tuple(self.args)
+
+    def __str__(self) -> str:
+        return f"{self.name}({', '.join(str(a) for a in self.args)})#{self.result_id}"
+
+    @property
+    def foldable(self) -> bool:
+        return False
 
 
 @dataclass(eq=False)
@@ -307,6 +344,8 @@ def with_children(e: Expr, children: list[Expr]) -> Expr:
     if isinstance(e, Func):
         it = iter(children)
         return dataclasses.replace(e, args=tuple(next(it) if isinstance(a, Expr) else a for a in e.args))
+    if isinstance(e, PythonUDF):
+        return dataclasses.replace(e, args=tuple(children))
     raise TypeError(f"no rewrite for {type(e).__name__}")
 
 

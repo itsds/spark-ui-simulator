@@ -1297,3 +1297,100 @@ Append new decisions at the bottom. Don't rewrite old ones; supersede them.
   solution names the limit.
 - **Consequences:** the solution compares the two fixes on cost (memory, CPU to build, bytes read) and answers the
   "skipped stages mean reuse" myth with the jobs' own stages. The dates follow Scenario 15's.
+
+## ADR-059 — Python UDFs in SQL, checked against ref06 and a local Spark 3.5.9 run
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** Scenario 10 needs what a Python UDF does to a SQL plan, its metrics, its cost and its logs. ref06
+  (YARN) has the three Python plan nodes and the runners' `Times:` lines, but on one task of 571,429 rows: worker
+  start-up is most of its time. Too little to measure a cost per row.
+- **Decision:** a local run of the enrichment's scan stage (`reference/local/python_udf.py` + `.txt`, local[4],
+  4 M events, each variant twice) with the campaign column computed in 12 ways: none (Z), the native regexp (A),
+  the release's row UDF (B), B with each Arrow conf (C, D), `useArrow=True` (D2), one UDF returning a struct (E),
+  pandas UDFs mapping the row function (F), the native `parse_url` fix (G), and trivial UDFs (H1–H3). Findings
+  the simulator follows:
+  - **Plan.** `ExtractPythonUDFs` puts the calls in a `BatchEvalPython` (`ArrowEvalPython` for eval types 101 and
+    200, with the eval type as the last argument). Below it is a Project that prunes the row (the whole row is kept
+    in the JVM). Above it is a Project that aliases `pythonUDF<i>`, which are ids allocated once per query and kept
+    by AQE's replans. Arguments are deduplicated: the URL is sent once for five calls. Literals are sent with every
+    row. The node isn't code-generated, so the codegen stage is split around it, with an `InputAdapter` above it.
+  - **Metrics.** `data sent to Python workers` (size), `data returned from Python workers` (size),
+    `number of output rows` (sum), in that order. They are created when the node is built (a `val`), so their ids
+    precede the stage's lazily created metrics. Every byte matched: row UDFs pickle batches of 100 rows (protocol 2
+    out, 5 back), and Arrow sends record batches of 10,000 rows with ~560 bytes of metadata each.
+  - **Durations.** The codegen stage below the node runs in the writer thread. It gets ahead of the worker by only
+    what the socket buffers hold (4.6–9.2 MB), and it reports its time twice: the batching iterator asks `hasNext`
+    twice at the end. Plan B: 109.8 s below, 59.0 s above, for 61.7 s of tasks.
+  - **Cost and CPU.** Per row, a row UDF costs 1.4 µs + 8.1 ns per byte sent + 0.3 µs per extra result, plus the
+    function itself (the release's `utm_param`: 3.9 µs per call). The task's CPU time stays flat (A 1,378 ns per row,
+    B 1,400), while run time grows by the whole Python time (1,709 → 15,212). `useArrow` (D2: 18,828) and pandas
+    UDFs that map the row function (F: 17,990) are slower than B. The struct UDF (E: 10,449) is faster, but it isn't
+    simulated.
+  - **Conf.** `spark.sql.execution.arrow.pyspark.enabled` doesn't touch UDFs (plan C equals B).
+    `spark.sql.execution.pythonUDF.arrow.enabled` makes `@udf` eval type 101, but PySpark reads it when `F.udf`
+    creates the UDF, so a UDF created before it's set keeps type 100 (plan D equals B).
+  - **Workers.** The first task on each core forks a worker (`boot` ~400 ms, `init` ~230 ms). Later tasks reuse an
+    idle one, and their `boot` is negative: minus the idle gap, since the worker started waiting before the task
+    started. Arrow's allocator lines appear once per JVM, at its first Arrow task.
+  - **The native fix.** `lower(url_decode(parse_url(page_url, 'QUERY', name)))` costs 1,585 ns per value.
+    `ParseUrl` is a `CodegenFallback`, so its Project isn't code-generated, and `url_decode` prints as
+    `staticinvoke(UrlCodec$ …)`. It gives the same values as the UDF (20,000 URLs agree). On 3.5, `url_decode`
+    throws on a malformed escape (`try_url_decode` is 4.0).
+- **Consequences:** the report's plan-equality check now strips the JVM's object hashes. The first version printed
+  "False False" for identical plans. `--check` re-runs the value check alone on an earlier run's input files.
+
+## ADR-060 — The simulator's Python UDF model
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** ADR-059's findings, in the simulator's chain workload → cost → scheduler → event log, without
+  hand-typed metrics.
+- **Decision:**
+  - **Planner.** `PythonUDF` expressions (eval type 100 / 101 / 200, the value's size and null share, the
+    function's ns per call). The DataFrame planner extracts them from a Project as `ExtractPythonUDFs` does:
+    `Project(aliases of pythonUDF<i>) → EvalPython → Project(pruned)`, with no CollapseProject across it.
+    `EvalPython` takes its three metric ids eagerly, at construction and at every copy. `Project.codegen` is false
+    when an expression is a `CodegenFallback` (`parse_url`).
+  - **Cost.** AQE's op builder turns the node into a `python` op with a `PythonCost`: bytes sent and returned per
+    row and batch (the pickle / Arrow framing above), the worker's wall time per row, GC per row and byte, and the
+    task thread's own CPU per row (1.6 ns per byte sent + 170 ns per extra result: the row rebuild that cancels the
+    writer thread's uncounted scan).
+  - **Time.** On a CPU-saturated node (as many task slots as cores, like the reference box), the Python time adds
+    to the task's run time, scaled by host speed and noise. Executor CPU Time adds only the task-thread part. The
+    first `cores` Python tasks of an executor get a new worker (boot + init), and later ones reuse a worker (init).
+    The non-Python path draws the same random numbers as before, so every other scenario is byte-identical.
+  - **Metrics.** The node's three metrics come from the cost per task (an empty task sends the 4-byte end marker
+    for row UDFs, nothing for Arrow). The codegen stage below the node reports twice its writer's time: boot + init +
+    the larger of the upstream work and the pipeline minus what the socket buffers hold. The stage above reports
+    the old formula plus the worker's init.
+  - **Lineage and logs.** The node's RDD scope has two `MapPartitionsRDD`s, and a non-codegen Project has one. The
+    executor log has a `PythonUDFRunner` / `ArrowPythonRunner` `Times:` line per task, when its worker sends the last
+    result (a reused worker's `boot` = minus its idle gap, from a FIFO of idle workers), and Arrow's allocator lines
+    at the first Arrow task of each JVM.
+- **Not modelled:** a Python node in a side op (a join's build side), workers' memory (PySpark memory or
+  `memoryOverhead`), `spark.python.worker.reuse=false`, UDFs returning structs, MapInPandas / grouped pandas
+  UDFs. Each raises or isn't reachable from a workload.
+
+## ADR-061 — Scenario 10: five columns from a row-at-a-time Python UDF
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Context:** the backlog's 10 was "a Python UDF bottleneck". The classic symptom is that CPU time doesn't explain
+  run time, and the classic wrong answers are "turn on Arrow" and "rewrite it as a pandas UDF".
+- **Decision:** a code change as the cause (workload param `utm_columns`, no fault). Release 2.8 (BI-3188, deployed
+  2026-12-08 16:20) computes five UTM columns with `utm_param(page_url, F.lit("utm_…"))`. Last good 2026-12-08
+  (app 54493, dt=2026-12-07, release 2.7.1 with the funnel by campaign, 5.9 min). Incident 2026-12-09 (app 54671,
+  16.3 min): stage 2's run time is 9.4 → 36.5 h and its CPU time 7.1 → 6.9 h. 897.4 GiB are sent to Python for
+  4,133,851,247 rows. 14 evidence values (`tests/test_scenario10_hs.py`), including the REST API's CPU time (the
+  stage page doesn't show it, so the ticket quotes the team's dashboard). Verified: the built-in functions are the
+  fix (9.0 min; CPU 14.7 h, the work back on the task thread). `arrow.pyspark.enabled` changes nothing.
+  `pythonUDF.arrow.enabled` / `useArrow` take 19.7 min, a pandas UDF 19.1 min, and 80 executors 8.8 min for ~47
+  vcore-hours.
+- **Known gap, deferred:** the JVM's costs are [norm] values, about 4.2x the local box (`PARSE_NS` 2,100 against
+  546 locally). The Python costs and `PARSE_URL_DECODE_NS` are [ref] values, used unscaled. Python's share of a
+  stage is therefore understated, by up to 4x if the cluster's cores are as fast as the box's. Scaling either side
+  re-baselines every scenario (or S10's numbers), so it waits for the calibration session (ROADMAP, with ADR-053's
+  and ADR-058's re-baselines).
+- **Consequences:** the solution teaches what CPU time measures (the task thread), why a codegen duration under a
+  Python node exceeds the tasks' time, and why the fix makes CPU time go up. The dates follow Scenario 13's.

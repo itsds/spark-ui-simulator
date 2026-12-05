@@ -86,6 +86,7 @@ class TaskEnv:
     compile_wait_ms: float  # waiting for another thread's codegen compile of this stage
     memory_per_task: int  # execution memory a task can get on this executor
     cache_local: bool = True  # a cache read on the executor that holds the block
+    py_worker: str = ""  # a stage with Python UDFs: "fresh" (a new worker for this core) or "reused"
 
 
 @dataclass
@@ -99,6 +100,22 @@ class OpTrace:
     spill: float = 0.0  # bytes of that memory it spilled to disk (Spill (Memory) share)
     spill_ms: float = 0.0  # writing and reading back its spill files
     spill_cpu_ns: float = 0.0  # serializing + compressing what it spilled (CPU, before host speed / noise / GC)
+    py_ns: float = 0.0  # a Python node: the worker's time and the transport (wall, before host speed / noise)
+    py_ms: float = 0.0  # the same on the task's clock
+    py_cost: object = None  # a Python node: its model.workload.PythonCost (the bytes it sends and gets back)
+
+
+@dataclass
+class PythonTimes:
+    """A task of a stage with a Python UDF node: its worker and the shape of its pipeline (SQL metrics, logs)."""
+
+    fresh: bool  # a new worker (boot + init), else a reused one (init only)
+    boot_ms: float  # creating the worker, before the Python node's iterator exists
+    init_ms: float  # the worker reading the task's command, while the task thread waits for the first results
+    upstream_ms: float  # the plan below the node (the writer thread's work), wall
+    pipeline_ms: float  # every row's work through the stage, wall: upstream + Python + the operators above it
+    rows: int  # rows into the node
+    buffered_rows: float  # rows the socket buffers hold: how far the writer runs ahead of the worker
 
 
 @dataclass
@@ -149,6 +166,7 @@ class TaskResult:
     # a dynamic partition write's files: (directory, file counter, bytes, rows), in the order it wrote them
     output_files: tuple = ()
     cached_block: tuple[int, int, int] | None = None  # a cache build task's block: (bytes, rows, batches)
+    python: PythonTimes | None = None
 
     @property
     def duration_ms(self) -> int:
@@ -265,6 +283,8 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     side_ix: list[int] = []  # trace entries of the operators below the join (they hold memory together)
     for i, (rows, rb) in enumerate(sides):
         for op in (spec.side_ops[i] if i < len(spec.side_ops) else ()):
+            if op.kind == "python":
+                raise NotImplementedError("a Python UDF node below a sort-merge join is not modelled")
             out = _apply(op, rows, None, ctx, plan)
             cpu_ns += rows * op.ns_per_row
             mem = _op_memory(op, rows, out, rb, page)
@@ -276,7 +296,24 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     rows, rb = sides[0]
     mem_after = 0.0
     after_ix: list[int] = []
+    py_ops: list[OpTrace] = []
+    py_upstream_ns = py_upstream_io = py_gc_ns = py_task_ns = py_buffered = 0.0
+    py_rows = 0
     for op in spec.ops:
+        if op.kind == "python":
+            # the plan below the first Python node runs in its writer thread, ahead of the worker
+            if not py_ops:
+                py_upstream_ns, py_upstream_io, py_rows = cpu_ns, io_ms, rows
+                py_buffered = cal.PY_PIPE_BUFFER_BYTES / max(1.0, op.python.sent_row)
+            work = rows * op.ns_per_row
+            cpu_ns += work
+            py_gc_ns += rows * op.python.gc_ns
+            py_task_ns += rows * op.python.task_ns
+            t = OpTrace(op.kind, rows, rows, op.node, work, py_ns=rows * op.python.wall_ns, py_cost=op.python)
+            trace.append(t)
+            py_ops.append(t)
+            rb = op.out_row_bytes or rb
+            continue
         if op.kind == "smj":
             right_rows = sum(r for r, _ in sides[1:])
             work = (rows + right_rows) * op.ns_per_row
@@ -402,6 +439,17 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     gc_ms = cpu_ms * cal.GC_SHARE_MEDIAN * alloc_intensity * lognormal(rng, cal.GC_SHARE_SIGMA)
     if env.cold_core:
         gc_ms += rng.uniform(*cal.GC_COLD_EXTRA_MS)
+    py_ms = boot_ms = init_ms = 0.0
+    if py_ops:
+        for t in py_ops:
+            t.py_ms = t.py_ns / 1e6 / host.cpu_speed * noise
+        py_ms = sum(t.py_ms for t in py_ops)
+        gc_ms += py_gc_ns / 1e6 * lognormal(rng, 0.3)
+        if env.py_worker == "fresh":
+            boot_ms = cal.PY_WORKER_BOOT_MS * lognormal(rng, 0.15) / slow_cpu
+            init_ms = cal.PY_WORKER_INIT_MS * lognormal(rng, 0.25) / slow_cpu
+        else:
+            init_ms = cal.PY_WORKER_REUSE_MS * lognormal(rng, 0.3) / slow_cpu
     compute_ms = cpu_ms + compile_ms + gc_ms
     # Remote fetches overlap computation; whatever doesn't fit behind it is exposed as fetch wait.
     if fetch_wait_ms:
@@ -409,6 +457,8 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
         fetch_wait_ms = max(fetch_wait_ms, transfer_left) * lognormal(rng, 0.25)
         rd.fetch_wait_time = round(fetch_wait_ms)
     run_ms = compute_ms + io_ms + fetch_wait_ms + write_ms + spill_ms
+    if py_ops:
+        run_ms += py_ms + boot_ms + init_ms
 
     if env.cold_core:
         deser, share = cal.DESERIALIZE_COLD_JVM_MS, cal.DESERIALIZE_CPU_SHARE["cold"]
@@ -425,7 +475,11 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     m.executor_deserialize_time = deser_ms
     m.executor_deserialize_cpu_time = round(deser_ms * 1e6 * share * lognormal(rng, 0.15))
     m.executor_run_time = run
-    cpu_time_ms = (cpu_ms + compile_ms * 0.92 + 0.12 * (io_ms + write_ms)) * lognormal(rng, 0.02)
+    if py_ops:  # the writer thread's CPU isn't counted, the task thread's rebuilding of rows is (ADR-060)
+        task_cpu_ms = cpu_ms + py_task_ns / 1e6 / host.cpu_speed * noise
+        cpu_time_ms = (task_cpu_ms + compile_ms * 0.92 + 0.12 * (io_ms + write_ms)) * lognormal(rng, 0.02)
+    else:
+        cpu_time_ms = (cpu_ms + compile_ms * 0.92 + 0.12 * (io_ms + write_ms)) * lognormal(rng, 0.02)
     m.executor_cpu_time = round(min(cpu_time_ms, run) * 1e6)
     m.jvm_gc_time = round(gc_ms)
     m.result_serialization_time = ser_ms
@@ -433,13 +487,18 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     # wall time per nominal CPU ms (host speed, noise and the GC that CPU work causes)
     nominal_ms = cpu_ns / 1e6
     wall_per_cpu = (cpu_ms + gc_ms) / nominal_ms if nominal_ms > 0 else 1.0
+    python = None
+    if py_ops:
+        python = PythonTimes(env.py_worker == "fresh", boot_ms, init_ms,
+                             py_upstream_ns / 1e6 * wall_per_cpu + py_upstream_io,
+                             cpu_ms + gc_ms + io_ms + py_ms, py_rows, py_buffered)
     if fetch_wait_ms and rd.remote_bytes_read:
         for sr in sources:
             if sr.stats is not None and sr.stats.remote_bytes:
                 sr.fetch_wait_ms = round(rd.fetch_wait_time * sr.stats.remote_bytes / rd.remote_bytes_read)
     return TaskResult(m, deser_ms, run, ser_ms, sched_ms, round(exec_mem), fetching, output_file,
                       rows, trace, sources, wall_per_cpu, sink_rows, sink_rb, sink_cpu, commit_ms, spill_op, spill_ms,
-                      sorter, output_files=output_files, cached_block=cached_block)
+                      sorter, output_files=output_files, cached_block=cached_block, python=python)
 
 
 def killed_metrics(res: TaskResult, run_elapsed_ms: int) -> TaskMetrics:

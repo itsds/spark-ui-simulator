@@ -209,8 +209,8 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
 | ✅ | 04 Small files | done (ADR-051, ADR-052, ADR-053) |
 | ✅ | 15 Skewed / small-file output | done (ADR-054, ADR-055) |
 | ✅ | 13 Missing cache / recomputation | done (ADR-056, ADR-057, ADR-058) |
-| **next** | **10 Python UDF bottleneck** | `BatchEvalPython` / `ArrowEvalPython` plan nodes, Python worker cost and logs (ref06 has them for real) |
-| 9 | 11 Driver bottleneck | driver-side time between jobs, `collect` / `toPandas` result sizes (ref07 has it for real) |
+| ✅ | 10 Python UDF bottleneck | done (ADR-059, ADR-060, ADR-061) |
+| **next** | **11 Driver bottleneck** | driver-side time between jobs, `collect` / `toPandas` result sizes (ref07 has it for real) |
 | 10 | 08 GC pressure | a GC model that reacts to heap occupancy (object-heavy rows, cached deserialized data) |
 | 11 | 14 YARN queue starvation | queue capacity and other tenants in the RM model, a slow executor ramp-up |
 | 12 | ★ Capstone(s) | 2–3 faults combined, red herrings |
@@ -351,6 +351,31 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
   - [ ] Explain after a replan (found this session, pre-existing): real Spark's Initial Plan reuses the current
         plan's operator id of every scan (ref01); the simulator numbers the events scan anew. Fixing it
         re-baselines every scenario's plan text
+- [x] 10 Python UDF bottleneck (`10-python-udf`, ADR-061): release 2.8 (BI-3188) computes `utm_source`,
+      `utm_medium`, `utm_term`, `utm_content` and a decoded `campaign` with a row-at-a-time Python UDF over
+      `urllib.parse`, five calls per row (workload param `utm_columns`): every one of the day's 4.13 billion rows goes
+      through a `BatchEvalPython`, 897 GiB pickled to Python workers (233 bytes per row, a third of it the five
+      literal parameter names), ~24 µs per row; the scan stage's run time 9.4 → 36.5 h while its Executor CPU Time
+      stays at ~7 h; 5.9 → 16.3 min; the codegen stage below the node reports 68 h (its writer thread's time, twice);
+      a `PythonUDFRunner: Times:` line per task; 14 evidence values (`tests/test_scenario10_hs.py`); the built-in
+      `parse_url` / `url_decode` / `lower` verified as the fix (9.0 min, CPU time up to 14.7 h), and the channel's
+      ideas as non-fixes (`arrow.pyspark.enabled`: no change; `pythonUDF.arrow.enabled` and `useArrow`: 19.7 min;
+      a pandas UDF mapping the row function: 19.1 min; 80 executors: 8.8 min for ~47 vcore-hours)
+  - [x] Checked on real Spark 3.5.9 (ref06 + local run, `reference/local/python_udf.py` + `.txt`, ADR-059):
+        `ExtractPythonUDFs`' plan (a Project below and above the node, arguments deduplicated, literals sent per
+        row, `pythonUDF<i>` ids), the codegen split and its durations (the writer's time twice), the three eager
+        metrics and every byte of `data sent` / `data returned` (pickle and Arrow framing), the cost per row of row,
+        `useArrow` and pandas UDFs, CPU time flat with a UDF, the conf that does and the one that doesn't change a
+        UDF's evaluation type, worker boot / init / reuse in the `Times:` lines, Arrow's allocator lines, the native
+        fix's plan (`ParseUrl` is a `CodegenFallback`) and its values (20,000 URLs agree)
+  - [x] Simulator (ADR-060): `PythonUDF` expressions, `EvalPython` (`BatchEvalPython` / `ArrowEvalPython`) planned
+        as `ExtractPythonUDFs` does, codegen-fallback Projects, the Python op's cost (`PythonCost`: bytes sent and
+        returned, worker wall time, GC, the task thread's row rebuild), worker boot / init / reuse per executor
+        core, the node's SQL metrics and the codegen durations around it, its RDD scopes, the runners' `Times:` and
+        Arrow allocator lines in the executor logs
+  - [ ] Calibration (ADR-061): the JVM's [norm] costs are ~4.2x the local box (e.g. `PARSE_NS` 2,100 against 546
+        locally) while the Python costs are [ref] unscaled, which understates Python's share of a stage. Scaling one
+        side re-baselines every scenario (or S10's numbers): a session of its own, with ADR-053's and ADR-058's
 - [ ] the rest, in the order above
 
 ## Backlog (later)

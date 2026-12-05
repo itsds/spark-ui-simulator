@@ -18,6 +18,8 @@ the order in which a stage's plan is executed:
     ShuffleQueryStage.execute         scope ShuffleQueryStage ── Exchange.execute: ShuffledRowRDD [Exchange] (a new id)
     BroadcastExchange.submitBroadcastJob  scope on the caller's thread; the child runs on a broadcast thread
     WriteFiles.executeWrite           scope WriteFiles ── child.execute() ── MapPartitionsRDD [WriteFiles]
+    EvalPythonExec.doExecute          scope BatchEvalPython ── child.execute() ── 2 MapPartitionsRDDs (ref06)
+    ProjectExec.doExecute             (a Project with a CodegenFallback expression) 1 MapPartitionsRDD
 
 Checked against every RDD scope of `ref01-daily-etl-aqe`. Stages materialized in the same AQE round run
 on two threads (the broadcast's child on its own), so their scope and RDD ids interleave; we interleave
@@ -35,6 +37,7 @@ from .nodes import (
     AQEShuffleRead,
     BroadcastHashJoin,
     ColumnarToRow,
+    EvalPython,
     FileSourceScan,
     Filter,
     HashAggregate,
@@ -226,6 +229,13 @@ class ScopeSimulator:
         if isinstance(n, FileSourceScan):
             f = yield ("rdd", RddNode("FileScanRDD", scope))
             return (yield ("rdd", RddNode("MapPartitionsRDD", scope, [f])))
+        if isinstance(n, EvalPython):  # EvalPythonExec: child.execute().map(_.copy()), then mapPartitions
+            child = yield from self._execute(n.children[0])
+            r = yield ("rdd", RddNode("MapPartitionsRDD", scope, [child]))
+            return (yield ("rdd", RddNode("MapPartitionsRDD", scope, [r])))
+        if isinstance(n, Project):  # not code-generated: ProjectExec.doExecute's mapPartitionsWithIndexInternal
+            child = yield from self._execute(n.children[0])
+            return (yield ("rdd", RddNode("MapPartitionsRDD", scope, [child])))
         raise TypeError(f"execute() of {n.node_name} is not modelled")
 
     def _execute_broadcast(self, build: SparkPlan):

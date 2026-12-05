@@ -28,6 +28,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
+from ..cost import calibration as cal
 from ..model.workload import (
     BroadcastHashJoin as BHJOp,
 )
@@ -38,6 +39,8 @@ from ..model.workload import (
     FinalAggregate,
     Op,
     PartialAggregate,
+    PythonCost,
+    PythonEval,
     ScanSource,
     ShuffleSink,
     ShuffleSource,
@@ -56,7 +59,7 @@ from ..model.workload import (
     SortMergeJoin as SMJOp,
 )
 from .dataframe import LNode, PlanContext, infer_filters, plan_physical
-from .expr import cache_stats_bytes, unsafe_row_bytes
+from .expr import SQL_ARROW_BATCHED_UDF, Attr, Lit, PythonUDF, cache_stats_bytes, unsafe_row_bytes
 from .nodes import (
     AdaptiveSparkPlan,
     AQEShuffleRead,
@@ -65,6 +68,7 @@ from .nodes import (
     CachedRelation,
     ColumnarToRow,
     DataWritingCommand,
+    EvalPython,
     FileSourceScan,
     Filter,
     HashAggregate,
@@ -271,8 +275,72 @@ class _Branch:
         return StageSpec(name, tuple(self.sources), tuple(self.ops), sink, side, tuple(self.deps))
 
 
+def _pickled(e) -> float:
+    """Bytes Pyrolite pickles an argument value into (protocol 2): BINUNICODE 5 + UTF-8 for a string (None: 1),
+    BININT 5 for an int or a long in int range, BINFLOAT 9 for a double."""
+    if isinstance(e, Lit):
+        if e.value is None:
+            return 1.0
+        return 5.0 + len(str(e.value).encode()) if e.dtype == "string" else {"int": 5.0, "double": 9.0}[e.dtype]
+    if e.dtype == "string":
+        return 5.0 + e.avg_bytes  # (a column's average length counts a null as 0: close to None's 1 byte)
+    return {"int": 5.0, "bigint": 5.0, "double": 9.0, "boolean": 1.0}[e.dtype]
+
+
+def _arrow_bytes(e) -> float:
+    """Bytes per value in an Arrow record batch: a 4-byte offset and the UTF-8 data for a string, the value's width
+    otherwise, plus its validity bit."""
+    width = 4.0 + (len(str(e.value).encode()) if isinstance(e, Lit) else e.avg_bytes) if e.dtype == "string" \
+        else {"int": 4.0, "bigint": 8.0, "double": 8.0, "boolean": 0.125}[e.dtype]
+    return width + 0.125
+
+
+def _result_pickled(u: PythonUDF) -> float:
+    """Bytes Python pickles a result into (protocol 5): None 1, a string SHORT_BINUNICODE + its length + MEMOIZE."""
+    if u.dtype != "string":
+        raise NotImplementedError("Python UDF results other than strings are not modelled")
+    if u.null_share >= 1.0:
+        return 1.0
+    length = u.avg_bytes / (1.0 - u.null_share)
+    return u.null_share + (1.0 - u.null_share) * (3.0 + length)
+
+
+def python_cost(n: EvalPython) -> PythonCost:
+    """A Python node's work per row from its UDFs (`cost/calibration.py`): the arguments are the UDFs' distinct
+    inputs (`ExtractPythonUDFs`' allInputs: a column several UDFs read is sent once, every literal per row)."""
+    inputs: list = []
+    for u in n.udfs:
+        for a in u.args:
+            if not any((a is b) or (isinstance(a, Attr) and a == b)
+                       or (isinstance(a, Lit) and isinstance(b, Lit) and (a.value, a.dtype) == (b.value, b.dtype))
+                       for b in inputs):
+                inputs.append(a)
+    calls = sum(u.py_ns for u in n.udfs)
+    if not n.arrow:
+        sent = (1 if len(inputs) <= 3 else 2) + sum(_pickled(a) for a in inputs)
+        results = [_result_pickled(u) for u in n.udfs]
+        ret = results[0] if len(results) == 1 else (1 if len(results) <= 3 else 2) + 1 + sum(results)
+        wall = cal.PY_ROW_NS + cal.PY_NS_PER_BYTE_SENT * sent + cal.PY_NS_PER_EXTRA_RESULT * (len(n.udfs) - 1) + calls
+        return PythonCost(wall, cal.PY_GC_NS_PER_ROW + cal.PY_GC_NS_PER_BYTE * sent, sent, ret, cal.PY_BATCH_ROWS,
+                          cal.PY_SENT_BATCH_BYTES, cal.PY_RETURNED_BATCH_BYTES, cal.PY_SENT_END_BYTES, 0, False,
+                          _task_ns(sent, len(n.udfs)))
+    sent = sum(_arrow_bytes(a) for a in inputs)
+    ret = sum(_arrow_bytes(Attr(r.name, r.dtype, r.expr_id, True, r.avg_bytes)) for r in n.results)
+    per_call = cal.ARROW_BATCHED_CALL_NS if n.eval_type == SQL_ARROW_BATCHED_UDF else cal.PANDAS_MAP_CALL_NS
+    wall = cal.ARROW_ROW_NS + calls + per_call * len(n.udfs)
+    return PythonCost(wall, cal.PY_GC_NS_PER_ROW + cal.PY_GC_NS_PER_BYTE * sent, sent, ret, cal.ARROW_BATCH_ROWS,
+                      cal.ARROW_BATCH_META_BYTES, cal.ARROW_BATCH_META_BYTES, cal.ARROW_STREAM_BYTES,
+                      cal.ARROW_STREAM_BYTES, True, _task_ns(sent, len(n.udfs)))
+
+
+def _task_ns(sent: float, results: int) -> float:
+    return cal.PY_TASK_NS_PER_BYTE_SENT * sent + cal.PY_RESULT_CPU_NS * (results - 1)
+
+
 def _op(n: SparkPlan) -> Op:
     out_bytes = unsafe_row_bytes(n.output())
+    if isinstance(n, EvalPython):
+        return replace(PythonEval(python_cost(n), out_bytes), node=n)
     ns = getattr(n, "ns_per_row", None)
     kw = {"ns": ns} if ns is not None else {}
     if isinstance(n, Filter):
@@ -322,7 +390,7 @@ def _chain(n: SparkPlan) -> _Branch:
         b.deps.append(stage_name(build))
         b.ops.append(_op(n))
         return b
-    if isinstance(n, (Filter, Project, HashAggregate, Sort)):
+    if isinstance(n, (Filter, Project, HashAggregate, Sort, EvalPython)):
         b = _chain(n.children[0])
         b.ops.append(_op(n))
         return b
