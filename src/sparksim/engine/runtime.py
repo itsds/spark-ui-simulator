@@ -113,6 +113,17 @@ class TablePartition:
 
 
 @dataclass(frozen=True)
+class StreamingLayout:
+    """How a Structured Streaming file sink wrote a day of a dataset (fault `small_files`): `rows` in `batches`
+    micro-batches of `files_per_batch` files, each file one row group with a footer of ~`footer_bytes`."""
+
+    rows: int
+    batches: int
+    files_per_batch: int
+    footer_bytes: int
+
+
+@dataclass(frozen=True)
 class InputDataset:
     """A table directory that exists before the app runs (written by upstream jobs).
 
@@ -130,6 +141,12 @@ class InputDataset:
 
     `added_columns`: columns appended to the table's schema since the workload described it (fault
     `duplicate_keys`: an SCD2 history's validity columns); the queries scan the table with them.
+
+    `table`: the table's schema with each column's Parquet bytes per row, where the queries take it from this
+    dataset (an upstream writer whose files encode columns differently changes it: fault `small_files`).
+    `hourly_traffic`: the share of a day's rows that arrive in each hour (UTC), for writers that append as rows
+    arrive. `stream`: the files were written by a streaming sink, micro-batch by micro-batch (fault
+    `small_files`), instead of by a batch job (`files` x `mean_file_bytes`).
     """
 
     path: str
@@ -144,6 +161,9 @@ class InputDataset:
     arrival_lag: tuple[float, ...] = ()
     # columns an upstream change appended to the table's schema: (name, type, avg string length, Parquet bytes)
     added_columns: tuple[tuple[str, str, float, float], ...] = ()
+    table: object = field(default=None, compare=False)  # sql.dataframe.Table
+    hourly_traffic: tuple[float, ...] = ()
+    stream: StreamingLayout | None = None
 
     def partition_dir(self, p: TablePartition) -> str:
         return f"{self.path}/{self.partition_column}={p.value}"
@@ -402,6 +422,12 @@ class AppRun:
                 (d.partition_dir(p), max(1, round(d.files * p.volume)),
                  None if i == 0 else f"hdfs/{d.partition_dir(p)}") for i, p in enumerate(d.partitions)]
             for path, files, stream in dirs:
+                if d.stream is not None:  # fault small_files: a streaming sink appended the day batch by batch
+                    s = d.stream
+                    self.hdfs.create_streaming_dataset(path, s.rows, d.bytes_per_row, s.batches, s.files_per_batch,
+                                                       d.hourly_traffic, s.footer_bytes,
+                                                       substream(world, f"names/{path}"))
+                    continue
                 self.hdfs.create_dataset(path, files, d.mean_file_bytes, d.file_size_sigma, d.bytes_per_row,
                                          _upstream_file_namer(substream(world, f"names/{path}")),
                                          row_group_bytes=d.row_group_bytes,
@@ -1169,9 +1195,12 @@ class AppRun:
                                                              474_000 + r.randint(0, 4_000), site)
             dirs = self.selected_partitions(scan)
             files = [f for d in dirs for f in self.hdfs.listdir(d)]
-            listing = max(1, int(len(files) * cal.FILE_LISTING_MS_PER_FILE * self.rng.uniform(0.7, 1.3)))
+            # "metadata time": the index's listFiles over the statuses spark.read listed and cached (the listing
+            # itself is in the planning gap, before the execution starts)
+            metadata = int((cal.FILE_INDEX_LIST_FILES_MS + len(files) * cal.FILE_INDEX_LIST_FILES_MS_PER_FILE)
+                           * self.rng.uniform(0.7, 1.3))
             self._record("driver_accum", (qrec.execution_id, sqlm.scan_driver_updates(
-                scan, len(files), sum(f.size for f in files), listing, len(dirs) if scan.partitioned else 0)))
+                scan, len(files), sum(f.size for f in files), metadata, len(dirs) if scan.partitioned else 0)))
         for read in sqlm.reads_in(root):
             sizes = self.exchanges[read.children[0].name].bytes_by_partition().tolist()
             self._record("driver_accum", (qrec.execution_id, sqlm.read_driver_updates(read, sizes)))
@@ -1724,7 +1753,7 @@ class AppRun:
         if not hasattr(st, "_job_uuid"):
             st._job_uuid = uuid.UUID(int=substream(self.spec.seed, f"jobuuid/{st.stage_id}").getrandbits(128),
                                      version=4)
-        return f"part-{index:05d}-{st._job_uuid}.c000.snappy.parquet"
+        return f"part-{index:05d}-{st._job_uuid}-c000.snappy.parquet"
 
 
 def run_attempts(spec: AppSpec) -> list[AppRun]:
@@ -1813,7 +1842,7 @@ def _nm(ms: int) -> str:
 
 def _upstream_file_namer(rng: random.Random):
     job = uuid.UUID(int=rng.getrandbits(128), version=4)
-    return lambda i: f"part-{i:05d}-{job}.c000.snappy.parquet"
+    return lambda i: f"part-{i:05d}-{job}-c000.snappy.parquet"  # FileFormatWriter's names (3.5.9: `-c000`)
 
 
 def quantile(xs: list[float], q: float) -> float:

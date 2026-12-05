@@ -104,6 +104,17 @@ class Table:
             return self
         return replace(self, columns=self.columns + tuple(Column(n, t, a, pq) for n, t, a, pq in added))
 
+    def with_column_bytes(self, pq: tuple[tuple[str, float], ...]) -> Table:
+        """The table as files that encode some columns in more (or fewer) bytes per row: `(name, Parquet bytes)`
+        (small files: a dictionary per file, fault `small_files`)."""
+        if not pq:
+            return self
+        by_name = dict(pq)
+        unknown = sorted(set(by_name) - {c.name for c in self.columns})
+        if unknown:
+            raise ValueError(f"{self.root}: no column(s) {unknown}")
+        return replace(self, columns=tuple(replace(c, pq_bytes=by_name.get(c.name, c.pq_bytes)) for c in self.columns))
+
 
 @dataclass
 class PlanIds:

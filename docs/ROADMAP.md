@@ -206,8 +206,8 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
 | ✅ | 12 Fetch failure / stage retry | done (ADR-043, ADR-044, ADR-045) |
 | ✅ | 06 Partition pruning failure | done (ADR-046, ADR-047, ADR-048) |
 | ✅ | 07 Exploding join | done (ADR-049, ADR-050) |
-| **next** | **04 Small files / tiny tasks** | an input of ~120k small files; check the event log size and the HS heap (1 GiB default) |
-| 6 | 15 Skewed / small-file output | `repartition(col)` in the DataFrame DSL, skewed write tasks, output file counts |
+| ✅ | 04 Small files | done (ADR-051, ADR-052, ADR-053) |
+| **next** | **15 Skewed / small-file output** | `repartition(col)` in the DataFrame DSL, skewed write tasks, output file counts |
 | 7 | 13 Missing cache / recomputation | a workload reusing a DataFrame; cache / persist, RDD blocks, the Storage tab (ref04 has it for real) |
 | 8 | 10 Python UDF bottleneck | `BatchEvalPython` / `ArrowEvalPython` plan nodes, Python worker cost and logs (ref06 has them for real) |
 | 9 | 11 Driver bottleneck | driver-side time between jobs, `collect` / `toPandas` result sizes (ref07 has it for real) |
@@ -289,6 +289,24 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
   - [x] Simulator (ADR-049): `KeySpace.rows_per_key` / `rows_per_match`, fault `duplicate_keys` (rows, files,
         appended columns), `join(right_key_space=)`, the dimension's shuffle partitions, SMJ fan-out per reduce
         partition and `SMJ_EXTRA_OUTPUT_NS_PER_ROW`; a broadcast join over duplicates is refused
+- [x] 04 Small files (`04-small-files`, ADR-052): INGEST-812 replaces the hourly batch that writes `web.db/events`
+      with a Structured Streaming query (dedup within a watermark, Parquet sink by `dt`, 20 s trigger; fault
+      `small_files`): 4,320 micro-batches × 200 files = 864,000 files of ~1.6 MiB for the same rows; a 51.8 s driver
+      listing before query 0, 18,908 scan tasks of ~46 files instead of 5,203, 15 % more file bytes per row, 3.6x
+      the shuffle blocks; 5.5 → 7.0 min; 13 evidence values (`tests/test_scenario04_hs.py`), the writer identified
+      from the file names in an executor's log; fixes verified (a compacted day, `.coalesce(8)` in the stream:
+      5.6 min) and non-fixes (`maxPartitionBytes=1g`: 7.2 min, `openCostInBytes=1m`: 7.0 min). The incident's log
+      is 142 MB (23,158 tasks); the History Server replays it with its default 1 GiB heap
+  - [x] Checked on real Spark 3.5.9 (local run, `reference/local/small_files.py` + `.txt`, ADR-051): 200 files per
+        micro-batch named with a uuid each (`.c000`), batch writers' `-c000`, `_spark_metadata` at the root
+        (`MetadataLogFileIndex`) vs the `dt=` directory (`InMemoryFileIndex`), per-column Parquet bytes of small
+        files, footers, bin packing by size + open cost, `metadata time` ≠ the listing, `.coalesce(8)` after the
+        dedup (8 files, 200 state partitions)
+  - [x] Simulator (ADR-051): fault `small_files`, `Hdfs.create_streaming_dataset` (hourly traffic, footers,
+        sink names), footer reads per file, `metadata time` from the index's lookup, `-c000` names, HDFS's
+        directory limit, `slots` on the file model
+  - [ ] Re-calibrate the per-file read cost (ADR-053: ref07 shows ~40 ms per tiny file, the model ~6.5 ms) and
+        re-baseline every scenario: a session of its own
 - [ ] the rest, in the order above
 
 ## Backlog (later)

@@ -638,3 +638,56 @@ what was done, what's next, gotchas.
   Spark would spill the input sorters' unread records first, ADR-028); an SMJ buffer big enough to cause GC
   pressure or OOM (a key with millions of rows on both sides); many-to-many joins of two fact tables; broadcast and
   outer joins over duplicates; an as-of (range-conditioned) join on the history.
+
+## 2026-12-05 — Phase 10: Scenario 04 (small files), datasets written by a streaming sink
+
+- **Done:**
+  - PR #16 (Scenario 07) merged; this session did Scenario 04, next in the roadmap's order.
+  - Checked on real Spark 3.5.9 first (ADR-051), with a local PySpark run over synthetic rows with the events'
+    production schema: `reference/local/small_files.py` and its output `small_files.txt`. A
+    `dropDuplicatesWithinWatermark` stream into a Parquet sink writes 200 files per micro-batch named
+    `part-<partition>-<uuid>.c000` (a uuid per file); a batch writer names `part-<task>-<job uuid>-c000`. The sink's
+    `_spark_metadata` is at the table root (`MetadataLogFileIndex`); the `dt=` directory with basePath is listed
+    (`InMemoryFileIndex`). Small files encode some columns in up to 3.7x the bytes (a dictionary per file), with
+    6,168 B footers. A DataFrame scan packs small files by size + open cost (44–45 files per task), and the scan's
+    `metadata time` is not the listing. `.coalesce(8)` after the dedup writes 8 files per batch and keeps 200 state
+    partitions.
+  - Simulator (ADR-051): fault `small_files` (`StreamingLayout`, `Hdfs.create_streaming_dataset`: micro-batches
+    following the workload's `HOURLY_TRAFFIC`, a footer per file, sink names), `Table.with_column_bytes`,
+    `InputDataset.table` / `hourly_traffic` / `stream`, footer reads per file (`cost.model.footer_read`), `metadata
+    time` = the index's lookup (`FILE_INDEX_LIST_FILES_MS*`), batch files named `-c000`, `MAX_DIRECTORY_ITEMS`,
+    `slots` on the file model. Other scenarios: only the scans' `metadata time` and the batch files' names change in
+    their logs (Scenario 00 and 06 regenerated and compared); no evidence, hint or test quotes either.
+  - Scenario 04 (ADR-052): INGEST-812 replaces the hourly batch writing `web.db/events` with a 20 s streaming
+    query on 2026-11-24: 864,000 files of ~1.6 MiB for the day. Last good 2026-11-24 (app 51981, 5.5 min), incident
+    2026-11-25 (app 52162, 7.0 min): a 51.8 s listing before query 0 (82 s of the run in no job), 18,908 scan tasks
+    of ~46 files instead of 5,203, `scan time` 3.77 → 5.32 h, 290 → 333 file bytes per row, 18,908 shuffle blocks
+    per reduce task. Ticket (hdfs-ops: 1.73 M NameNode objects and the audit log blaming the reader; the channel:
+    Black Friday, `maxPartitionBytes`, `openCostInBytes`, `parallelPartitionDiscovery.threshold`), 8 hints, solution
+    with 13 evidence values (`scripts/evidence.py` S04, `tests/test_scenario04_hs.py`; E13 identifies the writer
+    from the file names), the producer's fix and its trade-offs, compaction under a sink, the directory limit,
+    prevention, interview answer. `tests/test_scenario04.py` (18 tests): the cause, the fault's checks, the
+    directory limit, the local reference, the layout, footers, the listing gap, bin packing, the runtime, the
+    fixes (a compacted day, `.coalesce(8)`: 5.6 min) and non-fixes (`maxPartitionBytes=1g`: 7.2 min,
+    `openCostInBytes=1m`: 7.0 min).
+  - The per-file read cost is low (ADR-053): ref07's 600 tiny files cost ~40 ms each in `scan time`, the model
+    ~6.5 ms. The user decided to keep it (the other scenarios' timings stay put) and re-calibrate in a session of
+    its own; 04's slowdown is a lower bound.
+  - Stack: `sparksim up 04-small-files` + `scripts/stack_check.py --scenario 04-small-files` pass; screenshots of
+    the Jobs, stage 2 and SQL pages reviewed. The incident's log is 142 MB (23,158 tasks); the History Server
+    (default 1 GiB heap) replays it at ~560 MB RSS.
+  - Docs: ROADMAP, SCENARIOS, README, ARCHITECTURE, CLAUDE.md (layout line), ADR-051–053.
+- **Next:** 15 (skewed / small-file output: `repartition(col)` in the DataFrame DSL, skewed write tasks, output file
+  counts). The per-file cost re-calibration (ADR-053) is in the roadmap as its own item.
+- **Gotchas:**
+  - Scenario 04's incident simulates in ~32 s with 3.4 GB of RSS (864,000 `HdfsFile`s); `tests/test_scenario04.py`
+    runs six incident-sized simulations (~2 min).
+  - With 864,000 noisy files, bounds on per-file values need ±5σ (the footer test first failed at ±3 %), and the
+    files' row total differs from the layout's by ~16 ppm (per-file rounding).
+  - PySpark's `StreamingQuery._jsq` is a wrapper: `q._jsq.explainInternal(False)` gives the plan text
+    (`lastExecution()` isn't on the wrapper). Section 5 of the local check must run before `spark.stop()`.
+  - The stage page's Summary Metrics have no shuffle-blocks row: blocks per reduce task come from the SQL
+    `Exchange`'s `remote blocks read` + `local blocks read`.
+  - The harness required branch `claude/friendly-bohr-ejh94q`.
+- **Still open:** the per-file cost (ADR-053); the sink's `_spark_metadata` and readers of a table root through it;
+  one task per file (the RDD API, Hive SerDe tables) is not modelled.

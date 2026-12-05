@@ -16,7 +16,7 @@ from .hdfs import HdfsFile
 MiB = 1024 * 1024
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PartitionedFile:
     file: HdfsFile
     start: int

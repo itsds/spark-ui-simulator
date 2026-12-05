@@ -22,10 +22,10 @@
           - {type: key_skew, dataset: events, column: customer_id, hot_keys: [{value: -1, share: 0.13}]}
 
 Fault types: `key_skew` (hot keys, Zipf), `duplicate_keys` (a dimension that keeps several rows per key, e.g.
-an SCD2 history), `config` (Spark properties set/unset), `slow_node` (a degraded NodeManager host: CPU, disk,
-network), `memory_pressure` (native memory per running task, e.g. Arrow/Python buffers), `executor_killed` (an
-executor's container is SIGKILLed at a given time, exit 137), `yarn_preemption` (another queue reclaims
-containers).
+an SCD2 history), `small_files` (a streaming sink lands a dataset in many small files), `config` (Spark
+properties set/unset), `slow_node` (a degraded NodeManager host: CPU, disk, network), `memory_pressure`
+(native memory per running task, e.g. Arrow/Python buffers), `executor_killed` (an executor's container is
+SIGKILLed at a given time, exit 137), `yarn_preemption` (another queue reclaims containers).
 """
 
 from __future__ import annotations
@@ -214,6 +214,31 @@ class DuplicateKeys(_Model):
     note: str = ""
 
 
+class SmallFiles(_Model):
+    """An upstream writer that lands a day of a dataset as many small files: a Structured Streaming file sink
+    appends `files_per_batch` files per micro-batch (one per partition of the query's last shuffle; a stateful
+    operator's partitions are fixed by its checkpoint, `spark.sql.shuffle.partitions` = 200 by default) and
+    `batches` micro-batches land in the day's directory. The same rows as a usual day; each file is one row group
+    with a footer of ~`footer_bytes`, and encodes its columns on its own (a dictionary per file):
+    `column_bytes` are the Parquet bytes per row of the columns whose size differs at that file size."""
+
+    type: Literal["small_files"]
+    dataset: str
+    writer: Literal["streaming"] = "streaming"
+    batches: int = Field(gt=0)
+    files_per_batch: int = Field(200, gt=0)
+    footer_bytes: int = Field(gt=0)
+    column_bytes: dict[str, float] = {}
+    note: str = ""
+
+    @field_validator("column_bytes")
+    @classmethod
+    def _positive(cls, v):
+        if any(b <= 0 for b in v.values()):
+            raise ValueError("small_files: column_bytes must be positive")
+        return v
+
+
 class ConfigFault(_Model):
     """Spark properties this run was submitted with on top of (or instead of) the job's."""
 
@@ -289,8 +314,8 @@ class YarnPreemption(_Model):
         return self
 
 
-Fault = Annotated[KeySkew | DuplicateKeys | ConfigFault | SlowNode | MemoryPressure | ExecutorKilled | YarnPreemption,
-                  Field(discriminator="type")]
+Fault = Annotated[KeySkew | DuplicateKeys | SmallFiles | ConfigFault | SlowNode | MemoryPressure | ExecutorKilled
+                  | YarnPreemption, Field(discriminator="type")]
 
 
 # ---------------------------------------------------------------------------- runs and the scenario

@@ -73,9 +73,15 @@ BROADCAST_JOB_LAG_MS = (20, 80)
 
 # ============================================================================ SQL driver [ref]/[spark]
 
-# [norm] InMemoryFileIndex listing on the driver (NameNode listStatus + block locations), per file.
-# Feeds the scan's "metadata time" and the planning gap before an execution starts.
+# [norm] InMemoryFileIndex listing on the driver (NameNode listLocatedStatus, 1,000 entries per RPC with their
+# block locations), per file. spark.read lists (`It took N ms to list leaf files`): the planning gap before an
+# execution starts.
 FILE_LISTING_MS_PER_FILE = 0.06
+# [ref] The scan's "metadata time": FileSourceScanExec.selectedPartitions, i.e. the index's listFiles over the
+# statuses already listed and cached, not the listing: 0-15 ms in every reference log (3 ms for ref07's 600 files),
+# 0-3 ms in the local runs (`reference/local/small_files.txt`).
+FILE_INDEX_LIST_FILES_MS = 1.5
+FILE_INDEX_LIST_FILES_MS_PER_FILE = 0.0004
 # [ref] SQLExecutionStart → first query-stage job: 300–500 ms in ref01 (createQueryStages, AQE update,
 # RDD building, task binary broadcast).
 SQL_START_TO_STAGES_MS = (180, 480)

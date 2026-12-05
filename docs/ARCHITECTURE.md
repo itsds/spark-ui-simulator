@@ -56,7 +56,8 @@ apps/<app>.py  AppSpec: cluster, executor sizing, input datasets, queries = PySp
       │
       ▼
 model/   cluster.py   racks, NodeManagers (+ other tenants' load), container sizing, YARN placement, registration
-         hdfs.py      files, 128 MiB blocks, rack-aware replicas, Parquet row groups
+         hdfs.py      files, 128 MiB blocks, rack-aware replicas, Parquet row groups, a streaming sink's day
+                      (micro-batches of small files, footers); the NameNode's directory limit
          files.py     Spark's scan planning: maxSplitBytes, splitFiles, Next Fit Decreasing, preferred locations
          workload.py  StageSpec = sources → operators (rows, bytes, CPU, memory) → sink; KeySpace
          shuffle.py   block matrices records[map, reducer], local/remote reads, AQE coalescing
@@ -215,6 +216,9 @@ sparksim.scenario    the run's data overrides, then its faults (faults.py) → e
       │              key_skew → KeySpace.hot / .zipf of a dataset column   (shuffle partition sizes)
       │              duplicate_keys → a dimension's rows per key, files,   (a join's output per matched row,
       │                schema (KeySpace.rows_per_key / rows_per_match)      everything downstream of it)
+      │              small_files → a day written by a streaming sink:      (the driver's listing, splits of
+      │                files per micro-batch, sizes, names, footers,        ~46 files, file opens, footer
+      │                per-column encoding (InputDataset.stream)            reads, shuffle blocks downstream)
       │              config → --conf / executor sizing                     (whatever Spark reads)
       │              slow_node → Host.cpu/disk/net factors                 (every task on that host, its JVM
       │                                                                     start-up, codegen, deserialization)
@@ -240,6 +244,12 @@ shuffle partitions hold its rows per key (`model.shuffle.dimension_row_shares`),
 (`fanout_weights`), each extra row costing the join `SMJ_EXTRA_OUTPUT_NS_PER_ROW` (ADR-049). The SMJ buffers
 a key's matches on the heap (no spill, as on Spark 3.5.9); whatever follows it (the write's sort, the write,
 later reads of the output) sees the multiplied rows.
+
+Small files cost per file, as on Spark 3.5.9 (ADR-051): `spark.read` lists the directory on the driver before the
+query starts (`FILE_LISTING_MS_PER_FILE`, the planning gap and the `It took N ms to list leaf files` line; the
+scan's `metadata time` is only the index's lookup); the scan packs files into splits by size + `openCostInBytes`
+(`model/files.py`), and each file a task opens costs an open, its footer (`HdfsFile.footer`) and a reader's
+set-up; every map task writes a block per reduce partition. The per-file cost is a lower bound (ADR-053).
 
 ## The portal and the one-command stack (built in Phase 7)
 

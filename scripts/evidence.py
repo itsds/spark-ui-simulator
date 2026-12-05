@@ -1510,9 +1510,139 @@ S07 = {
     "E15": _s07_spill_log,
 }
 
+# ---------------------------------------------------------------------------- scenario 04 (small files)
+
+
+def _query0_offset(c: Ctx) -> str:
+    """The application's start → query 0's submission (the SQL tab's Submitted): the driver lists the events
+    directory at `spark.read`, before the query exists."""
+    def off(x: Ctx) -> float:
+        start = x.hs.get(f"applications/{x.app_id}")["attempts"][0]["startTimeEpoch"]
+        q0 = next(q for q in x.get("sql", details="false") if q["id"] == 0)
+        return _ts(q0["submissionTime"]) - start
+
+    return f"{secs(off(c.runs['last_good']))} → {secs(off(c))}"
+
+
+def _scan_task_median(c: Ctx) -> str:
+    """Stage 2's Summary Metrics, median task: duration, input size / records."""
+    def med(x: Ctx) -> str:
+        q = x.get("stages/2/0/taskSummary", quantiles="0.5")
+        return (f"{fmt_duration(q['duration'][0])}, {fmt_bytes_js(q['inputMetrics']['bytesRead'][0])} / "
+                f"{int(q['inputMetrics']['recordsRead'][0]):,} records")
+
+    return f"{med(c.runs['last_good'])} → {med(c)}"
+
+
+def _events_scan_files(c: Ctx) -> str:
+    """The events Scan node: number of files read / size of files read, and the scan time total."""
+    def row(x: Ctx) -> str:
+        n = _events_scan(x)
+        return (f"{_metric(n, 'number of files read')} files / {_metric(n, 'size of files read')}, "
+                f"scan time {_metric(n, 'scan time')}")
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _parse_size(v: str) -> float:
+    num, unit = v.split()
+    return float(num) * {"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40}[unit]
+
+
+def _file_bytes_per_row(c: Ctx) -> str:
+    """The events Scan node: size of files read / number of output rows (both as the plan graph shows them)."""
+    def bpr(x: Ctx) -> str:
+        n = _events_scan(x)
+        return f"{_parse_size(_metric(n, 'size of files read')) / _rows(n):.1f} B"
+
+    return f"{bpr(c.runs['last_good'])} → {bpr(c)} per row"
+
+
+def _listing_log(c: Ctx) -> str:
+    """The driver's stderr: the longest `InMemoryFileIndex: It took N ms to list leaf files` line (the events
+    directory), incident and last good."""
+    def longest(x: Ctx) -> tuple[int, str]:
+        lines = re.findall(r"INFO InMemoryFileIndex: (It took (\d+) ms to list leaf files for \d+ paths\.)",
+                           _driver_stderr(x))
+        line, ms = max(lines, key=lambda t: int(t[1]))
+        return int(ms), line
+
+    (gms, _), (_, line) = longest(c.runs["last_good"]), longest(c)
+    return f"\"{line}\" (last good: {gms} ms)"
+
+
+def _files_per_task_log(c: Ctx) -> str:
+    """Executor 1's stderr: the stage-2 tasks it ran and the events files (file ranges) they opened."""
+    def row(x: Ctx) -> tuple[int, int]:
+        e = next(y for y in x.get("allexecutors") if y["id"] == "1")
+        err = html.unescape(_stderr(e))
+        tasks = len(re.findall(r"INFO Executor: Running task \d+\.\d+ in stage 2\.0 ", err))
+        files = len(re.findall(r"INFO FileScanRDD: Reading File path: \S+/web\.db/events/", err))
+        return tasks, files
+
+    (gt, gf), (bt, bf) = row(c.runs["last_good"]), row(c)
+    return (f"executor 1: {gt} stage-2 tasks opened {gf} events file ranges → {bt} tasks opened {bf:,} files "
+            f"({bf / bt:.1f} per task)")
+
+
+def _events_exchange_blocks(c: Ctx) -> str:
+    """Query 0's events Exchange (the one with the most records): blocks the reduce side (stage 5, 2,400 tasks)
+    read, and the fetch wait time median."""
+    def row(x: Ctx) -> tuple[int, int, str]:
+        ex = max(_nodes(x, 0, "Exchange"), key=lambda n: int(_metric(n, "records read").replace(",", "")))
+        blocks = sum(int(_metric(ex, k).replace(",", "")) for k in ("remote blocks read", "local blocks read"))
+        parts = int(_metric(ex, "number of partitions").replace(",", ""))
+        wait = next(m["value"] for m in ex["metrics"] if m["name"] == "fetch wait time").split("\n")[1]
+        return blocks, parts, wait.split(" (", 1)[1].split(", ")[1]
+
+    (gb, gp, gw), (bb, bp, bw) = row(c.runs["last_good"]), row(c)
+    return (f"{gb:,} → {bb:,} blocks read ({gb // gp:,} → {bb // bp:,} per reduce task); fetch wait time median "
+            f"{gw} → {bw}")
+
+
+def _metadata_time(c: Ctx) -> str:
+    return " → ".join(_metric(_events_scan(x), "metadata time") for x in (c.runs["last_good"], c))
+
+
+def _file_names_log(c: Ctx) -> str:
+    """Executor 1's stderr: the events files' names (the write job's uuid in each name)."""
+    def row(x: Ctx) -> tuple[int, int, str, list[str]]:
+        e = next(y for y in x.get("allexecutors") if y["id"] == "1")
+        err = html.unescape(_stderr(e))
+        names = re.findall(r"INFO FileScanRDD: Reading File path: \S+/web\.db/events/dt=[\d-]+/"
+                           r"part-(\d{5})-([0-9a-f-]{36})([.-])c000\.snappy\.parquet", err)
+        seps = {s for _, _, s in names}
+        assert len(seps) == 1, seps
+        return len(names), len({u for _, u, _ in names}), seps.pop(), sorted({p for p, _, _ in names})
+
+    def fmt(x: Ctx) -> str:
+        n, uuids, sep, parts = row(x)
+        name = f"part-NNNNN-<uuid>{sep}c000.snappy.parquet"
+        return f"{n:,} lines, {uuids:,} uuid{'' if uuids == 1 else 's'} ({name}), part numbers {parts[0]}–{parts[-1]}"
+
+    return f"last good: {fmt(c.runs['last_good'])}; incident: {fmt(c)}"
+
+
+S04 = {
+    "E1": lambda c: f"{_app_duration(c.runs['last_good'])} → {_app_duration(c)}",
+    "E2": _scan_job,
+    "E3": _query0_offset,
+    "E4": _scan_stage,
+    "E5": _scan_task_median,
+    "E6": _events_scan_files,
+    "E7": _file_bytes_per_row,
+    "E8": _listing_log,
+    "E9": _files_per_task_log,
+    "E10": _events_exchange_blocks,
+    "E11": _metadata_time,
+    "E12": _same_conf_both,
+    "E13": _file_names_log,
+}
+
 EVIDENCE = {"00-healthy-baseline": S00, "01-join-skew": S01, "02-shuffle-partitions-spill": S02,
-            "03-memory-overhead-kills": S03, "05-missed-broadcast-join": S05, "09-bad-node-straggler": S09,
-            "06-partition-pruning-failure": S06, "07-exploding-join": S07, "12-fetch-failure-stage-retry": S12}
+            "03-memory-overhead-kills": S03, "04-small-files": S04, "05-missed-broadcast-join": S05,
+            "09-bad-node-straggler": S09, "06-partition-pruning-failure": S06, "07-exploding-join": S07,
+            "12-fetch-failure-stage-retry": S12}
 
 
 # ---------------------------------------------------------------------------- solution.md

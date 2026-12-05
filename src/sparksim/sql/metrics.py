@@ -174,9 +174,9 @@ def _read_metrics(ex: ShuffleExchange, s, put) -> None:
 # --------------------------------------------------------------------------- driver-side metric updates
 
 
-def scan_driver_updates(scan: FileSourceScan, num_files: int, files_bytes: int, listing_ms: int,
+def scan_driver_updates(scan: FileSourceScan, num_files: int, files_bytes: int, metadata_ms: int,
                         num_partitions: int) -> list[tuple[int, int]]:
-    values = {"numFiles": num_files, "metadataTime": listing_ms, "filesSize": files_bytes,
+    values = {"numFiles": num_files, "metadataTime": metadata_ms, "filesSize": files_bytes,
               "numPartitions": num_partitions, "pruningTime": 0}
     return [(scan.metric_id(k), values[k]) for k in scan.driver_metric_keys()]
 
