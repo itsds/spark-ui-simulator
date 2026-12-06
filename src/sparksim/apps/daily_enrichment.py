@@ -79,6 +79,27 @@ campaign column in the funnel, `funnel_by_campaign`): "no need to read back what
 `"dataframe_cached"` is the same script with `enriched = (...).cache()` and `enriched.unpersist()` after the last
 action: the first action (the write) builds the cache, the aggregates read it.
 
+`utm_columns` is how the enrichment gets the landing URL's campaign parameters. `"campaign"` (the default) is the
+regexp above, utm_campaign only. `"python"` is release 2.8 (BI-3188, 2026-12-08): all five standard UTM parameters,
+URL-decoded, from a row-at-a-time Python UDF,
+
+    @F.udf("string")
+    def utm_param(url, name):  # a utm_* parameter of the landing URL, URL-decoded and lower-cased
+        if url is None:
+            return None
+        values = parse_qs(urlsplit(url).query).get(name)
+        return values[0].lower() if values else None
+
+    ... "revenue", *(utm_param("page_url", F.lit(f"utm_{n}")).alias(UTM_COLUMN[n]) for n in UTM), "dt")
+
+(`campaign` keeps its name; the others are `utm_source`, `utm_medium`, `utm_term`, `utm_content`). Spark runs it in
+Python workers through a BatchEvalPython (`10-python-udf`). `"python_arrow"` is the same function with
+`F.udf(..., useArrow=True)` (or `spark.sql.execution.pythonUDF.arrow.enabled=true` at submit), `"pandas"` a pandas
+UDF per parameter that maps it over the Series (`url.map(lambda u: utm_param(u, name))`); both an ArrowEvalPython.
+`"native"` is the fix, Spark's own functions:
+
+    F.lower(F.url_decode(F.parse_url("page_url", F.lit("QUERY"), F.lit(f"utm_{n}"))))
+
 The physical plans, the SQL tab and every number come from the queries and the data through the planner, the
 cost model and the scheduler.
 """
@@ -88,10 +109,11 @@ from __future__ import annotations
 import datetime as _dt
 from dataclasses import replace
 
+from ..cost import calibration as cal
 from ..engine.runtime import InputDataset, TablePartition
 from ..model.workload import HotKey, KeySpace, WriteSink
 from ..sql.dataframe import Column, SparkSession, SqlQuery, Table, agg
-from ..sql.expr import Func, Lit, Not
+from ..sql.expr import SQL_ARROW_BATCHED_UDF, SQL_BATCHED_UDF, SQL_SCALAR_PANDAS_UDF, Func, Lit, Not, PythonUDF
 from .base import Params, Workload
 
 MiB = 1024 * 1024
@@ -108,6 +130,11 @@ FUNNEL = KeySpace("dt,page_type,funnel_step,device,country", distinct=57_600)
 # with BI-3150's campaign (utm_campaign of the landing URL, null on ~80 % of events): ~2,300 campaigns a day, each
 # running in a few countries and reaching a few of the funnel's pages
 FUNNEL_CAMPAIGN = KeySpace("dt,page_type,funnel_step,device,country,campaign", distinct=1_380_000, freq_cv=3.0)
+# The landing URL's UTM parameters (release 2.8): name, column, share of events that carry it, its average length
+# once decoded [norm: an e-commerce site's paid traffic; campaign as BI-3150 found it, ~20 % of events].
+UTM = (("source", "utm_source", 0.20, 7.0), ("medium", "utm_medium", 0.20, 6.0), ("campaign", "campaign", 0.20, 30.0),
+       ("term", "utm_term", 0.05, 14.0), ("content", "utm_content", 0.08, 12.0))
+UTM_COLUMNS = ("campaign", "python", "python_arrow", "pandas", "native")
 # The page ids of a day of events: ~44 k of the catalog's ~46 k pages are visited, and page popularity
 # follows a Zipf law (home, search and cart pages first). It only matters where events are shuffled on it.
 PAGE = KeySpace("page_id", distinct=44_000, zipf=0.85)
@@ -184,6 +211,10 @@ ENRICHED = Table(ENRICHED_ROOT, _ENRICHED_COLS + _ENRICHED_TAIL, (C("dt", "date"
 # from release 2.6: partitionBy("dt", "country"); a partition column is not stored in the files
 ENRICHED_BY_COUNTRY = Table(ENRICHED_ROOT, tuple(c for c in _ENRICHED_COLS + _ENRICHED_TAIL if c.name != "country"),
                             (C("dt", "date"), C("country", "string", 2)))
+# from release 2.8: the five UTM parameters in the campaign's place (dictionary-encoded, mostly null)
+ENRICHED_UTM = Table(ENRICHED_ROOT, _ENRICHED_COLS + (
+    C("utm_source", "string", 1.4, 0.25), C("utm_medium", "string", 1.2, 0.2), _ENRICHED_TAIL[0],
+    C("utm_term", "string", 0.7, 0.35), C("utm_content", "string", 0.96, 0.3)) + _ENRICHED_TAIL[1:], (C("dt", "date"),))
 # from release 2.4: geo_city after campaign (the select's order)
 ENRICHED_GEO = Table(ENRICHED_ROOT, _ENRICHED_COLS + _ENRICHED_TAIL[:1] + (C("geo_city", "string", 9, 1.2),)
                      + _ENRICHED_TAIL[1:], (C("dt", "date"),))
@@ -230,12 +261,44 @@ def country_keys(dt: str, salts: int = 0) -> KeySpace:
                     hot=tuple(HotKey((dt, c, i), share / salts) for c, share in COUNTRIES for i in range(salts)))
 
 
+def utm_columns(spark: SparkSession, url, mode: str) -> tuple[list, float | None]:
+    """The five UTM columns of release 2.8 (`utm_columns`) and the per-row work of the Project that computes them.
+
+    A Python UDF gets its result id when the script applies it, its alias the next one (the Column API builds both
+    at once). The UDF's own time per call is the release's function measured on CPython 3.11; the transport,
+    batching and per-call wrappers of each kind of UDF are in `cost/calibration.py`."""
+    out = []
+    if mode == "native":
+        for name, col, _, _ in UTM:
+            parse = Func("parse_url", (url, "QUERY", f"utm_{name}", "false"), codegen_fallback=True)
+            decode = Func("staticinvoke", ("class org.apache.spark.sql.catalyst.expressions.UrlCodec$", "StringType",
+                                           "decode", parse, "UTF-8", "StringType", "StringType", "true", "true",
+                                           "true"))
+            out.append(spark.ids.alias(Func("lower", (decode,)), col))
+        return out, len(UTM) * cal.PARSE_URL_DECODE_NS
+    arrow_conf = str(spark.conf.get("spark.sql.execution.pythonUDF.arrow.enabled", "false")).lower() == "true"
+    eval_type = {"python": SQL_ARROW_BATCHED_UDF if arrow_conf else SQL_BATCHED_UDF,
+                 "python_arrow": SQL_ARROW_BATCHED_UDF, "pandas": SQL_SCALAR_PANDAS_UDF}[mode]
+    fname = "utm_vec" if mode == "pandas" else "utm_param"
+    for name, col, share, length in UTM:
+        args = (url,) if mode == "pandas" else (url, Lit(f"utm_{name}"))
+        udf = PythonUDF(fname, args, "string", spark.ids.next(), eval_type, round(share * length, 2),
+                        cal.UTM_PARAM_PY_NS, 1.0 - share)
+        out.append(spark.ids.alias(udf, col))
+    return out, None
+
+
+# lines the script grows by before the enrichment's write (the imports, the UDF or helper, the select's columns)
+UTM_SHIFT = {"campaign": 0, "python": 13, "python_arrow": 13, "pandas": 18, "native": 6}
+
+
 def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     dt = p["dt"]
     customer = data["events"].keys["customer_id"]
     page = data["events"].keys["page_id"]
     by_event_date = p["events_read"] != "partition_path"
     shift = 3 if by_event_date else 0  # DATA-4398's read is three lines longer
+    shift += UTM_SHIFT.get(p["utm_columns"], 0)
     if p["customers_current"] and not any(c[0] == "is_current" for c in data["customers"].added_columns):
         raise ValueError("customers_current: the customer table has no is_current column")
 
@@ -250,6 +313,12 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     if from_df and (layout != "dt" or by_event_date or p["geo_udf"]):
         raise ValueError("aggregates_from: the aggregates over the enriched DataFrame are only modelled with the "
                          "default read, write layout and columns")
+    utm = p["utm_columns"]
+    if utm not in UTM_COLUMNS:
+        raise ValueError(f"utm_columns: {utm!r} is not one of {UTM_COLUMNS}")
+    if utm != "campaign" and (from_df or layout != "dt" or by_event_date or p["geo_udf"]):
+        raise ValueError("utm_columns: the UTM columns are only modelled with the default read, write layout, "
+                         "columns and aggregates")
 
     def enriched_rows(spark: SparkSession):
         """The script's `enriched` DataFrame, defined once (every action over it shares its expression ids)."""
@@ -275,6 +344,9 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
         campaign = Func("lower", (Func("regexp_extract", (e["page_url"], "utm_campaign=([^&]+)", 1), "string", 6),),
                         "string", 6)
         extra, ns = [], PARSE_NS
+        url_cols = [campaign.alias("campaign")]
+        if utm != "campaign":
+            url_cols, ns = utm_columns(spark, e["page_url"], utm)
         if p["geo_udf"]:  # each task's UDF instance memory-maps the database ("Opened ..." once per task)
             db = GEO_DB[0].rsplit("/", 1)[1]
             geo = Func("geoip_city", (e["ip_address"],), "string", 9, native_bytes=GEO_DB[1],
@@ -290,7 +362,7 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
             current = customers.where(Not(customers["is_deleted"]), selectivity=0.97)
             current_dim = dim
         enriched = (events.where(Not(e["is_bot"]), selectivity=0.93)
-                    .select(*cols, campaign.alias("campaign"), *extra, e["dt"], ns=ns)
+                    .select(*cols, *url_cols, *extra, e["dt"], ns=ns)
                     .join(pages.select(pages["page_id"], pages["page_type"], pages["funnel_step"]), "page_id",
                           broadcast=bool(p["broadcast_hint"]), key_space=page)
                     .join(current.select(*(customers[c] for c in ("customer_id", "segment", "loyalty_tier",
@@ -301,7 +373,7 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     def enrich(spark: SparkSession):
         enriched = enriched_rows(spark)
         if layout == "dt":
-            table = ENRICHED_GEO if p["geo_udf"] else ENRICHED
+            table = ENRICHED_GEO if p["geo_udf"] else ENRICHED_UTM if utm != "campaign" else ENRICHED
             return enriched.write_parquet(ENRICHED_ROOT, ["dt"], WriteSink(f"{ENRICHED_ROOT}/dt={dt}",
                                                                            table.file_bytes_per_row))
         out = enriched
@@ -317,6 +389,8 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
         return out.write_parquet(ENRICHED_ROOT, ["dt", "country"], sink)
 
     enriched_table = ENRICHED if layout == "dt" else ENRICHED_BY_COUNTRY
+    if utm != "campaign":
+        enriched_table = ENRICHED_UTM
     if p["geo_udf"]:
         if layout != "dt":
             raise ValueError("write_layout: the geo_city column is only modelled with partitionBy('dt')")
@@ -404,8 +478,11 @@ WORKLOAD = Workload(
     # aggregates_from: the aggregates read events_enriched back ("table", default), or run over the `enriched`
     # DataFrame (release 2.7: "dataframe"), cached ("dataframe_cached", the fix)
     # funnel_by_campaign: the funnel also groups by campaign (BI-3150, release 2.7)
+    # utm_columns: campaign from a regexp (default), the five UTM parameters from a row Python UDF (release 2.8:
+    # "python"), the same as an Arrow-optimized UDF ("python_arrow") or pandas UDFs ("pandas"), or Spark's
+    # parse_url / url_decode ("native", the fix)
     params={"dt": "2026-11-02", "broadcast_hint": True, "geo_udf": False, "geo_reader": "per_task",
             "events_read": "partition_path", "customers_current": False, "write_layout": "dt", "salts": 32,
-            "aggregates_from": "table", "funnel_by_campaign": False},
+            "aggregates_from": "table", "funnel_by_campaign": False, "utm_columns": "campaign"},
     dist_resources=lambda p: (UDF_JAR, GEO_DB) if p["geo_udf"] else (),
 )

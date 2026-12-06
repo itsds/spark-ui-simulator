@@ -103,7 +103,7 @@ def expected_distinct(groups: int, rows: int) -> int:
 class Op:
     """One physical operator inside a stage.
 
-    kind: filter | project | bhj (broadcast hash join probe) | partial_agg | final_agg | sort | smj
+    kind: filter | project | bhj (broadcast hash join probe) | partial_agg | final_agg | sort | smj | python
     """
 
     kind: str
@@ -123,6 +123,38 @@ class Op:
     # every row of the keys hashed to its partitions
     clustered: bool = False
     node: object = field(default=None, compare=False)  # the physical plan node (SQL metrics)
+    python: PythonCost | None = None  # kind "python": the Python UDF node's work
+
+
+@dataclass(frozen=True)
+class PythonCost:
+    """What a BatchEvalPython / ArrowEvalPython node does per input row besides the task thread's CPU
+    (`Op.ns_per_row`): the Python worker's time and the transport (wall time, not Executor CPU Time), the GC it
+    causes, and the bytes it sends to and gets back from the worker, framed in batches (`cost/calibration.py`,
+    ADR-060)."""
+
+    wall_ns: float
+    gc_ns: float
+    sent_row: float
+    returned_row: float
+    batch_rows: int
+    sent_batch: float
+    returned_batch: float
+    sent_stream: int  # once per task (row UDFs: END_OF_DATA_SECTION, which an empty task sends too)
+    returned_stream: int
+    arrow: bool
+    task_ns: float = 0.0  # of wall_ns: the task thread's CPU (rebuilding rows from the results)
+
+    def sent(self, rows: int) -> int:
+        if not rows:
+            return 0 if self.arrow else self.sent_stream
+        return round(self.sent_stream + math.ceil(rows / self.batch_rows) * self.sent_batch + rows * self.sent_row)
+
+    def returned(self, rows: int) -> int:
+        if not rows:
+            return 0
+        return round(self.returned_stream + math.ceil(rows / self.batch_rows) * self.returned_batch
+                     + rows * self.returned_row)
 
 
 def Filter(selectivity: float, ns: float = cal.FILTER_PROJECT_NS_PER_ROW,  # noqa: N802
@@ -132,6 +164,11 @@ def Filter(selectivity: float, ns: float = cal.FILTER_PROJECT_NS_PER_ROW,  # noq
 
 def Project(out_row_bytes: int, ns: float = cal.FILTER_PROJECT_NS_PER_ROW) -> Op:  # noqa: N802
     return Op("project", ns, out_row_bytes=out_row_bytes)
+
+
+def PythonEval(cost: PythonCost, out_row_bytes: int) -> Op:  # noqa: N802
+    """Its time is all in `cost.wall_ns` (the task thread's share of it is `cost.task_ns`), none in ns_per_row."""
+    return Op("python", 0.0, out_row_bytes=out_row_bytes, python=cost)
 
 
 def BroadcastHashJoin(out_row_bytes: int, match: float = 1.0, ns: float = cal.BROADCAST_PROBE_NS_PER_ROW) -> Op:  # noqa: N802
@@ -281,6 +318,11 @@ class StageSpec:
     @property
     def shuffle_inputs(self) -> list[str]:
         return [s.exchange for s in self.sources if isinstance(s, ShuffleSource)]
+
+    @property
+    def python(self) -> bool:
+        """Its operators include a Python UDF node (its tasks run Python workers)."""
+        return any(op.kind == "python" for op in self.ops)
 
     @property
     def parent_exchanges(self) -> list[str]:

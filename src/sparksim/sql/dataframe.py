@@ -45,6 +45,7 @@ from .expr import (
     Expr,
     ExprIds,
     IsNotNull,
+    PythonUDF,
     and_all,
     conjuncts,
     null_intolerant_refs,
@@ -52,6 +53,7 @@ from .expr import (
     substitute,
     unsafe_row_bytes,
     unwrap_date_cast,
+    with_children,
 )
 from .nodes import (
     AdaptiveSparkPlan,
@@ -60,6 +62,7 @@ from .nodes import (
     BroadcastHashJoin,
     ColumnarToRow,
     DataWritingCommand,
+    EvalPython,
     FileSourceScan,
     Filter,
     HashAggregate,
@@ -507,6 +510,10 @@ class PlanContext:
     broadcast_threshold: int = 10 * 1024 * 1024
     dataset_stats: dict = field(default_factory=dict)  # table root -> estimated bytes (join strategy)
     cache: object = None  # Callable[[LCached], CachedRelation]: CacheManager.cacheQuery (plans the cached query)
+    accum_ids: object = None  # the JVM's accumulator ids (nodes whose SQL metrics are created with them)
+    # ExtractPythonUDFs' result attributes per Project: the optimizer runs once per query, so AQE's re-planning
+    # keeps them (id of the logical Project -> its `pythonUDF<i>` attributes)
+    python_attrs: dict = field(default_factory=dict)
 
 
 def exchange_key(n: LNode, kind: str, keys: list[Attr]) -> tuple:
@@ -516,6 +523,47 @@ def exchange_key(n: LNode, kind: str, keys: list[Attr]) -> tuple:
 def _ordered(req: list[Attr], out: list[Attr]) -> list[Attr]:
     s = set(req)
     return [a for a in out if a in s]
+
+
+def _python_udfs(exprs: list[Expr]) -> list[PythonUDF]:
+    """`collectEvaluableUDFsFromExpressions`: the Python UDFs of a project list, in the order they appear."""
+    out: list[PythonUDF] = []
+
+    def visit(e: Expr) -> None:
+        if isinstance(e, PythonUDF):
+            if all(u.result_id != e.result_id for u in out):
+                out.append(e)
+            return
+        for c in e.children():
+            visit(c)
+
+    for e in exprs:
+        visit(e)
+    return out
+
+
+def _extract_python_udfs(n: LProject, keep: list[Expr], udfs: list[PythonUDF], child: SparkPlan,
+                         ctx: PlanContext) -> SparkPlan:
+    """`ExtractPythonUDFs` (then `ColumnPruning`): the UDFs move into a BatchEvalPython / ArrowEvalPython over the
+    Project's child, pruned to the columns the Project and the UDFs' arguments need; the Project above refers to
+    their results, `pythonUDF0#n AS name#m` (checked on 3.5.9: reference/local/python_udf.txt, ref06)."""
+    if len({u.eval_type for u in udfs}) > 1:
+        raise NotImplementedError("Python UDFs of different eval types in one Project (one node per type, stacked) "
+                                  "are not modelled")
+    results = ctx.python_attrs.get(id(n))
+    if results is None:
+        results = [Attr(f"pythonUDF{i}", u.dtype, ctx.spark.ids.next(), True, u.avg_bytes) for i, u in enumerate(udfs)]
+        ctx.python_attrs[id(n)] = results
+    by_id = {u.result_id: r for u, r in zip(udfs, results, strict=True)}
+
+    def rewrite(e: Expr) -> Expr:
+        if isinstance(e, PythonUDF):
+            return by_id[e.result_id]
+        kids = e.children()
+        return with_children(e, [rewrite(c) for c in kids]) if kids else e
+
+    node = EvalPython(udfs, results, child, accum_ids=ctx.accum_ids)
+    return Project([rewrite(e) for e in keep], node, ns_per_row=n.ns)
 
 
 def plan_physical(root: LNode, ctx: PlanContext) -> SparkPlan:
@@ -565,6 +613,9 @@ def _plan(n: LNode, ctx: PlanContext, required: list[Attr] | None) -> SparkPlan:
                 if a not in child_req:
                     child_req.append(a)
         child = _plan(n.child, ctx, _ordered(child_req, n.child.output()))
+        udfs = _python_udfs(keep)
+        if udfs:
+            return _extract_python_udfs(n, keep, udfs, child, ctx)
         ns = n.ns
         if isinstance(child, Project) and all(isinstance(e, (Attr, Alias)) for e in child.exprs):
             # CollapseProject: the child's columns fold into this Project; a column it computes is computed

@@ -1947,10 +1947,140 @@ S13 = {
     "E15": _s13_file_reads,
 }
 
+# ---------------------------------------------------------------------------- scenario 10 (Python UDF)
+
+
+def _s10_scan_stage(c: Ctx) -> str:
+    """Stage 2 (the events scan): tasks, input and duration as the Stages table shows them, last good → incident."""
+    def row(x: Ctx) -> str:
+        s = x.stage(2)
+        return f"{s['numTasks']:,} tasks, {fmt_bytes(s['inputBytes'])}, {fmt_duration(_stage_ms(s))}"
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s10_task_summary(c: Ctx) -> str:
+    """Stage 2's Summary Metrics (stagepage.js formatDuration): Duration median / max, GC Time median."""
+    def row(x: Ctx) -> str:
+        q = _summary(x, 2, "0.5,1.0")
+        (med, mx), gc = q["executorRunTime"], q["jvmGcTime"][0]
+        return f"duration {fmt_duration(med)} / {fmt_duration(mx)}, GC {fmt_duration(gc)}"
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s10_cpu(c: Ctx) -> str:
+    """REST `stages`: executorRunTime (ms) and executorCpuTime (ns) summed over every completed stage (what the
+    job-metrics dashboard adds up), then stage 2's, in hours, last good → incident."""
+    def row(stages: list[dict]) -> str:
+        return (f"run {sum(s['executorRunTime'] for s in stages) / 3.6e6:.1f} h, "
+                f"CPU {sum(s['executorCpuTime'] for s in stages) / 3.6e12:.1f} h")
+
+    def done(x: Ctx) -> list[dict]:
+        return [s for s in x.stages if s["status"] == "COMPLETE"]
+
+    g = c.runs["last_good"]
+    return (f"all stages: {row(done(g))} → {row(done(c))}; "
+            f"stage 2: {row([g.stage(2)])} → {row([c.stage(2)])}")
+
+
+def _s10_python_node(c: Ctx) -> str:
+    """Query 0's BatchEvalPython: its three metrics, as the plan graph shows them (totals)."""
+    (n,) = _nodes(c, 0, "BatchEvalPython")
+    return (f"data sent to Python workers {_metric(n, 'data sent to Python workers')}, data returned "
+            f"{_metric(n, 'data returned from Python workers')}, {_rows(n):,} rows")
+
+
+def _s10_udfs(c: Ctx) -> str:
+    """Query 0's Details: the BatchEvalPython's Arguments (the UDF calls, then their result attributes)."""
+    (b,) = _s13_final_blocks(c, 0, "BatchEvalPython")
+    args = re.search(r"Arguments: (.*)", b).group(1)
+    return re.sub(r"#[0-9]+L?", "", args)
+
+
+def _s10_codegen(c: Ctx) -> str:
+    """Query 0: the WholeStageCodegen nodes of stage 2 (the ones whose max task is in stage 2) and their total
+    duration, last good → incident."""
+    def row(x: Ctx) -> str:
+        out = []
+        for n in sorted(_nodes_like(x, 0, "WholeStageCodegen ("), key=lambda n: n["nodeName"]):
+            v = next(m["value"] for m in n["metrics"] if m["name"] == "duration")
+            if "(stage 2.0:" in v:
+                out.append(f"{n['nodeName']} {_metric(n, 'duration')}")
+        return ", ".join(out)
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _nodes_like(ctx: Ctx, exec_id: int, prefix: str) -> list[dict]:
+    return [n for n in _sql(ctx, exec_id)["nodes"] if n["nodeName"].startswith(prefix)]
+
+
+def _s10_times(c: Ctx) -> str:
+    """Every executor's stderr: the Python worker's `PythonUDFRunner: Times:` lines (one per task that ran the
+    UDFs), how many show a new worker (boot > 0), and the median total."""
+    lines = []
+    for e in c.get("allexecutors"):
+        if e["id"] == "driver":
+            continue
+        lines += re.findall(r"INFO PythonUDFRunner: Times: total = (\d+), boot = (-?\d+), init = (\d+), finish = "
+                            r"(\d+)", _stderr(e))
+    totals = sorted(int(t) for t, *_ in lines)
+    fresh = sum(int(b) > 0 for _, b, _, _ in lines)
+    return (f"{len(lines):,} lines, {fresh} with boot > 0, median total = "
+            f"{totals[len(totals) // 2]:,} ms")
+
+
+def _s10_executor_totals(c: Ctx) -> str:
+    """The Executors tab's Summary (all executors): Task Time and GC Time, last good → incident."""
+    def row(x: Ctx) -> str:
+        ex = [e for e in x.get("allexecutors") if e["id"] != "driver"]
+        return (f"{fmt_duration(sum(e['totalDuration'] for e in ex))} "
+                f"({fmt_duration(sum(e['totalGCTime'] for e in ex))})")
+
+    return f"task time (GC time) {row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s10_rows(c: Ctx) -> str:
+    """Query 0: the bot Filter's output rows (what reaches the UDFs) and events_enriched's written output."""
+    def row(x: Ctx) -> str:
+        filt = max(_nodes(x, 0, "Filter"), key=_rows)
+        (w,) = _nodes(x, 0, "Execute InsertIntoHadoopFsRelationCommand")
+        return f"{_rows(filt):,} rows, {_metric(w, 'written output')}"
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s10_scan_time(c: Ctx) -> str:
+    """Query 0: the events `Scan parquet`'s scan time (total), last good → incident."""
+    def row(x: Ctx) -> str:
+        return _metric(max(_nodes(x, 0, "Scan parquet "), key=_rows), "scan time")
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+S10 = {
+    "E1": lambda c: f"{_app_duration(c.runs['last_good'])} → {_app_duration(c)}",
+    "E2": lambda c: f"{_sql_durations(c.runs['last_good'])} → {_sql_durations(c)}",
+    "E3": _s10_scan_stage,
+    "E4": _s10_task_summary,
+    "E5": _s10_executor_totals,
+    "E6": _s10_cpu,
+    "E7": _s10_python_node,
+    "E8": _s10_udfs,
+    "E9": _s10_codegen,
+    "E10": _s10_times,
+    "E11": _s10_rows,
+    "E12": _same_conf_both,
+    "E13": _s15_events_input,  # stage 2's input records, last good → incident
+    "E14": _s10_scan_time,
+}
+
 EVIDENCE = {"00-healthy-baseline": S00, "01-join-skew": S01, "02-shuffle-partitions-spill": S02,
             "03-memory-overhead-kills": S03, "04-small-files": S04, "05-missed-broadcast-join": S05,
             "09-bad-node-straggler": S09, "06-partition-pruning-failure": S06, "07-exploding-join": S07,
-            "12-fetch-failure-stage-retry": S12, "13-missing-cache": S13, "15-skewed-output": S15}
+            "10-python-udf": S10, "12-fetch-failure-stage-retry": S12, "13-missing-cache": S13,
+            "15-skewed-output": S15}
 
 
 # ---------------------------------------------------------------------------- solution.md

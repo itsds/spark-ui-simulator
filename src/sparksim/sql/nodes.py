@@ -360,12 +360,16 @@ def _conj(e):
 
 class Project(SparkPlan):
     NODE = "Project"
-    codegen = True
 
     def __init__(self, exprs: list[Expr], child: SparkPlan, ns_per_row: float | None = None):
         super().__init__([child])
         self.exprs = exprs
         self.ns_per_row = ns_per_row
+
+    @property
+    def codegen(self) -> bool:  # type: ignore[override]
+        """`ProjectExec.supportCodegen`: no `CodegenFallback` expression in the project list (e.g. parse_url)."""
+        return not any(_codegen_fallback(e) for e in self.exprs)
 
     def output(self) -> list[Attr]:
         from .expr import Alias
@@ -385,6 +389,58 @@ class Project(SparkPlan):
     def verbose_fields(self):
         # ProjectExec.verboseStringWithOperatorId: the project list (expressions with their aliases), then the input
         return [field_string("Output", self.exprs), field_string("Input", self.children[0].output())]
+
+
+def _codegen_fallback(e: Expr) -> bool:
+    from .expr import Func
+
+    return (isinstance(e, Func) and e.codegen_fallback) or any(_codegen_fallback(c) for c in e.children())
+
+
+class EvalPython(SparkPlan):
+    """`BatchEvalPythonExec` (row UDFs) / `ArrowEvalPythonExec` (Arrow UDFs: `useArrow=True` 101, pandas 200):
+    the Python UDFs `ExtractPythonUDFs` took out of a Project, evaluated by Python workers over the child's rows.
+    Outputs the child's columns, then one `pythonUDF<i>` column per UDF. Not code-generated: the codegen
+    stage below it ends at it, an InputAdapter starts the one above.
+
+    Its metrics (`PythonSQLMetrics`) are a strict `val` of the trait, created with the node, not on first use like
+    other operators': the planner and every copy (AQE's re-planning, the columnar and codegen rules changing its
+    child) allocate their accumulator ids right away (ref06: the node's ids come before every other node's in
+    each plan event)."""
+
+    def __init__(self, udfs: list, results: list[Attr], child: SparkPlan, accum_ids=None):
+        from .expr import SQL_BATCHED_UDF
+
+        super().__init__([child])
+        self.udfs = udfs
+        self.results = results
+        self.eval_type = udfs[0].eval_type
+        self.arrow = self.eval_type != SQL_BATCHED_UDF
+        self.accum_ids = accum_ids
+        self._allocate()
+
+    def _allocate(self) -> None:
+        if self.accum_ids is not None:
+            self.metric_ids = {d.key: self.accum_ids.next() for d in self.metric_defs()}
+
+    def _post_copy(self) -> None:
+        self._allocate()
+
+    @property
+    def node_name(self) -> str:
+        return "ArrowEvalPython" if self.arrow else "BatchEvalPython"
+
+    def output(self) -> list[Attr]:
+        return self.children[0].output() + list(self.results)
+
+    def arg_string(self) -> str:
+        s = f"{bracket(self.udfs)}, {bracket(self.results)}"
+        return f"{s}, {self.eval_type}" if self.arrow else s
+
+    def metric_defs(self):
+        return _m(("pythonDataSent", "data sent to Python workers", SIZE),
+                  ("pythonDataReceived", "data returned from Python workers", SIZE),
+                  ("pythonNumRowsReceived", "number of output rows", SUM))
 
 
 class HashAggregate(SparkPlan):

@@ -50,7 +50,7 @@ Target: **Apache Spark 3.5.9 on YARN** (cluster mode, Hadoop 3.x).
 | 07 | Exploding join (duplicate keys) ✅ [`scenarios/07-exploding-join`](scenarios/07-exploding-join/ticket.md) |
 | 08 | GC pressure |
 | 09 | Bad-node straggler ✅ [`scenarios/09-bad-node-straggler`](scenarios/09-bad-node-straggler/ticket.md) |
-| 10 | Python UDF bottleneck |
+| 10 | Python UDF bottleneck ✅ [`scenarios/10-python-udf`](scenarios/10-python-udf/ticket.md) |
 | 11 | Driver bottleneck |
 | 12 | Fetch failure / stage retry ✅ [`scenarios/12-fetch-failure-stage-retry`](scenarios/12-fetch-failure-stage-retry/ticket.md) |
 | 13 | Missing cache / recomputation ✅ [`scenarios/13-missing-cache`](scenarios/13-missing-cache/ticket.md) |

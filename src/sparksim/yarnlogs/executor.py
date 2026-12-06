@@ -29,6 +29,8 @@ from ..sql import nodes as sqln
 from ..yarn import container_work_dir
 from .log4j import ContainerLog, bytes_to_string
 
+ARROW_VERSION = "12.0.1"  # [spark] the Arrow jars of Spark 3.5 (memory-netty-12.0.1.jar in ref06's log)
+
 if TYPE_CHECKING:
     from ..engine.runtime import AppRun, StageRecord, TaskRecord
     from ..model.cluster import Executor
@@ -56,6 +58,8 @@ class _State:
     echo: list | None = None  # what the driver logs in reaction (block updates, map status requests)
     threads: dict[int, int] = field(default_factory=dict)  # task id → id of the task launch thread running it
     opened: set = field(default_factory=set)  # executor-wide UDF resources opened so far (sql.expr.Func)
+    py_idle: list[int] = field(default_factory=list)  # when each idle Python worker was released (its last task)
+    arrow: bool = False  # the JVM's Arrow allocator is set up (its first Arrow UDF task logs it)
 
 
 def _hex(rng: random.Random, n: int = 8) -> str:
@@ -366,6 +370,14 @@ def _task_work(log, run: AppRun, ex: Executor, w: _Work, st: _State, rng: random
     spec = stage.spec
     plan = stage.plans[tk.partition]
     span = max(1, run_end - t)
+    py_node = _python_node(stage) if res.python is not None else None
+    if py_node is not None and py_node.arrow and not st.arrow:  # ArrowPythonRunner's first RootAllocator in this JVM
+        st.arrow = True
+        log.info(t, "BaseAllocator", "Debug mode disabled.")
+        log.info(t, "DefaultAllocationManagerOption",
+                 "allocation manager type not specified, using netty as the default type")
+        log.info(t, "CheckAllocator", f"Using DefaultAllocationManager at memory-netty-{ARROW_VERSION}.jar!"
+                 "/org/apache/arrow/memory/DefaultAllocationManagerFactory.class")
     for src in spec.sources:
         if isinstance(src, ScanSource) and plan.scan is not None:
             t = _scan(log, run, ex, stage, src, plan.scan, st, t, span, rng)
@@ -395,9 +407,50 @@ def _task_work(log, run: AppRun, ex: Executor, w: _Work, st: _State, rng: random
         _write(log, run, ex, stage, tk, st, t + rng.randint(1, 6), max(t + 2, opened), run_end, rng)
     if isinstance(spec.sink, CacheSink) and res.cached_block is not None and finished:
         _cache_block_lines(log, run, ex, st, spec.sink.relation, tk, run_end)
+    if py_node is not None and finished:
+        _python_times(log, py_node, res, w, st)
     if finished:
         log.info(run_end + res.serialize_ms, "Executor", f"Finished {_name(tk)}. {m.result_size} bytes result sent "
                  "to driver")
+
+
+def _python_node(stage: StageRecord):
+    stack = [stage.plan_root]
+    while stack:
+        n = stack.pop()
+        if n is None or isinstance(n, sqln.QueryStage):
+            continue
+        if isinstance(n, sqln.EvalPython):
+            return n
+        stack.extend(n.children)
+    return None
+
+
+def _python_times(log, node, res, w: _Work, st: _State) -> None:
+    """`PythonRunner`'s timing line when the worker has sent its last result, before the task's shuffle write
+    finishes: boot = the worker's start - the task's, init = its command read (+ the idle gap of a reused worker,
+    whose boot is minus that gap: the worker's loop starts again right after its previous task), finish = the
+    rows (worker.py's report_times; ref06 and reference/local/python_udf.txt). A finished task's worker goes back
+    to the executor's idle queue; the next task takes the one idle longest (PythonWorkerFactory, FIFO)."""
+    py = res.python
+    m = res.metrics
+    tail = m.shuffle_write.write_time / 1e6 if m.shuffle_write is not None else 0.0
+    end = max(w.work_start, w.run_end - int(tail))
+    start = w.work_start
+    if py.fresh:
+        boot = round(py.boot_ms)
+        init = round(py.init_ms)
+    else:
+        idle = [r for r in st.py_idle if r <= start]
+        released = min(idle) if idle else start
+        if idle:
+            st.py_idle.remove(released)
+        boot = released - start
+        init = -boot + round(py.init_ms)
+    total = end - start
+    runner = "ArrowPythonRunner" if node.arrow else "PythonUDFRunner"
+    log.info(end, runner, f"Times: total = {total}, boot = {boot}, init = {init}, finish = {total - boot - init}")
+    st.py_idle.append(end)
 
 
 def _cache_block_lines(log, run: AppRun, ex: Executor, st: _State, rel, tk: TaskRecord, t: int) -> None:

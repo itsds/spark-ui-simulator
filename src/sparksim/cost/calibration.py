@@ -318,6 +318,81 @@ CACHE_BUILD_JOB_LAG_MS = (25, 70)
 # a few ms locally; the PySpark call through Py4J.
 UNPERSIST_AFTER_ACTION_MS = (4, 30)
 
+# ============================================================================ Python UDFs in SQL [ref]/[spark]
+# BatchEvalPython / ArrowEvalPython (`reference/local/python_udf.txt`: Spark 3.5.9, local[4] on 4 cores, the
+# enrichment's scan stage over 4 M events, each variant twice; wall ns per row the Python node evaluates, over the
+# same plan without the column). Python runs in a worker process per task, fed by a writer thread that runs the
+# plan below the node; on the reference box (as many cores as task slots, like a packed YARN node) the worker's
+# time adds to the task's: run time grows with it, the task thread's CPU time does not (ADR-060).
+#
+# [spark] Row UDFs (eval type 100) pickle their arguments in batches of 100 rows (BatchEvalPythonExec, Pyrolite,
+# protocol 2): a 4-byte length per batch, 5 bytes of pickle framing, then per row MARK + TUPLE (TUPLE1-3 for up to
+# three arguments: one byte) and per string argument BINUNICODE (5 bytes + UTF-8); the end of the stream is a
+# 4-byte END_OF_DATA_SECTION (an empty task sends 4 bytes). Python pickles the results back (protocol 5): 16 bytes
+# per batch, per row a tuple of the UDFs' results (2 bytes + MEMOIZE for more than three, TUPLE1-3 + MEMOIZE
+# otherwise; a single UDF returns its value alone), None 1 byte, a string SHORT_BINUNICODE + MEMOIZE (3 + UTF-8).
+# Every byte checked against the local run's metrics (data sent 607,973,297 and returned 45,174,619 for
+# 3,720,382 rows of three UDFs over a 109-character URL and three literals).
+PY_BATCH_ROWS = 100
+PY_SENT_BATCH_BYTES = 9
+PY_SENT_END_BYTES = 4
+PY_RETURNED_BATCH_BYTES = 16
+# [spark] Arrow UDFs (101 = useArrow row UDFs, 200 = pandas UDFs) send Arrow record batches of
+# spark.sql.execution.arrow.maxRecordsPerBatch rows: per string column a 4-byte offset and the UTF-8 data, a
+# validity bit per value, ~560 bytes of message metadata and padding per batch, the schema and end-of-stream once
+# per task (587,334,112 bytes for the 3,720,382 rows of four string columns); an empty task sends nothing.
+ARROW_BATCH_ROWS = 10_000
+ARROW_BATCH_META_BYTES = 560
+ARROW_STREAM_BYTES = 240
+# [ref] Per row through a BatchEvalPython: the writer's projection and pickling, the batches through the socket,
+# unpickling, the worker's loop and one result back (a trivial UDF over a 2-character column: 1,498 ns), plus
+# per byte of arguments sent (8.1 ns: the same UDF over a 109-character URL, 2,396 ns; with two literals more,
+# 2,609 ns), plus per UDF result beyond the first (its wrapper call, result pickling, the JVM's conversion).
+PY_ROW_NS = 1_430
+PY_NS_PER_BYTE_SENT = 8.1
+PY_NS_PER_EXTRA_RESULT = 300
+# [ref] The same through an ArrowEvalPython (ref06's pandas UDF over two doubles): ~260 ns per row; the per-call
+# cost of the function inside it depends on the UDF's type (below).
+ARROW_ROW_NS = 260
+# [ref] Extra per call when a row function runs inside an Arrow UDF: `F.udf(..., useArrow=True)` converts each
+# batch from pandas to Python objects and back row by row (local D2 vs B: 2,340 ns per call); a pandas UDF that
+# maps the row function over its Series (`s.map(f)`, local F vs B: 2,040 ns per call).
+ARROW_BATCHED_CALL_NS = 2_340
+PANDAS_MAP_CALL_NS = 2_040
+# [ref] Executor CPU Time of a stage with a Python node. The plan below the node runs in the node's writer thread
+# ("stdout writer for python"), whose CPU the task's CPU time doesn't count; the task thread instead rebuilds
+# every row from the worker's results and the queued input row (HybridRowQueue, JoinedRow, an UnsafeProjection).
+# Locally the two cancel out for a small row (a trivial UDF over `country`: 886 ns of CPU per input row against
+# 880 without it), so the stage keeps its JVM work's CPU time, plus, per row through the node, 1.6 ns per byte of
+# arguments the rows carry and 170 ns per UDF result beyond the first: the same UDF over the URL, 115 bytes per
+# row, 1,059 ns per input row (predicted 1,052); three UDFs over the URL and its literals, 163 bytes, 1,400
+# (predicted 1,439); over the URL and two literals, 145 bytes, 986 (predicted 1,096: the rounds scatter by about
+# 100 ns per row). Its run time grows by the whole Python wall time (15,212 against 1,163 ns per row).
+PY_TASK_NS_PER_BYTE_SENT = 1.6
+PY_RESULT_CPU_NS = 170
+# [ref] GC the Python node's buffers and conversions cause (Java strings and byte arrays of every pickled batch):
+# 50 ns per row + 0.7 ns per byte sent (local: 58-212 ns per row against the plan without it).
+PY_GC_NS_PER_ROW = 50
+PY_GC_NS_PER_BYTE = 0.7
+# [ref] Python worker set-up a task waits for (`PythonUDFRunner: Times: ... boot, init`): a new worker (the first
+# task on each core; the executor forks pyspark.daemon for the first) boots in ~400 ms and reads its command in
+# ~230 ms; a reused worker (spark.python.worker.reuse) needs ~110 ms (local: 70-150 ms, boot = - the idle gap).
+PY_WORKER_BOOT_MS = 400
+PY_WORKER_INIT_MS = 230
+PY_WORKER_REUSE_MS = 110
+# [spark]/[ref] The writer thread runs ahead of the worker by what the socket buffers hold (BufferedOutputStream +
+# the kernel's localhost TCP buffers): the codegen stage below the node ends that long before the task's Python
+# work does (local: 4.6-9.2 MB at 163 bytes per row). It reports its duration twice (the batching iterator asks
+# its input `hasNext` twice at the end; WholeStageCodegenExec adds the pipeline's time at each `false`).
+PY_PIPE_BUFFER_BYTES = 7 * MiB
+# [ref] The URL functions of the native fix, per value: lower(url_decode(parse_url(page_url, 'QUERY', name))) on
+# a ~150-character URL, in a Project that isn't code-generated (ParseUrl is a CodegenFallback): local G vs Z,
+# 1,474 ns per input row and column, 1,585 per row through the Project (3,720,382 of the 4,000,000). ParseUrl
+# parses the whole URL (java.net.URI) for each call.
+PARSE_URL_DECODE_NS = 1_585
+# [ref] The release's row function (utm_param: urlsplit + parse_qs + lower, CPython 3.11): 3,900 ns per call.
+UTM_PARAM_PY_NS = 3_900
+
 # ============================================================================ PySpark RDD API (Phase 2 tiny app)
 
 # Order of magnitude from ref08 job 0 (same API on the same Spark).

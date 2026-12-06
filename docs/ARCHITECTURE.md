@@ -269,6 +269,15 @@ tasks' execution memory and show as storage memory in the executor metrics. A ca
 executor's storage region is refused (eviction and disk blocks are not modelled); `unpersist` posts
 `UnpersistRDD` and frees the blocks.
 
+Python UDFs (`sql.expr.PythonUDF`, Scenario 10, ADR-059, ADR-060) are planned as `ExtractPythonUDFs` does: a
+Project with UDFs becomes `Project(pythonUDF<i> AS …) → EvalPython → Project(pruned row)`. `EvalPython` prints as
+`BatchEvalPython` / `ArrowEvalPython`, isn't code-generated (the codegen stage splits around it), and takes its three
+metric ids eagerly. Its cost is a `python` op (`model.workload.PythonCost`): bytes pickled or Arrow-encoded each
+way, the worker's wall time per row, GC, and the task thread's own CPU for rebuilding rows. The worker's time adds to
+the task's run time, not to its Executor CPU Time. The first Python task on each executor core forks a worker
+(boot + init), later ones reuse one; the executor log gets a runner's `Times:` line per task. A Project with a
+`CodegenFallback` expression (`parse_url`) is not code-generated either.
+
 ## The portal and the one-command stack (built in Phase 7)
 
 ```

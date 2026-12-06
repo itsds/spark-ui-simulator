@@ -1,0 +1,1323 @@
+Python UDFs on Spark 3.5.9, local[4]: the enrichment's scan stage per variant (see the docstring).
+4,000,000 events, 46,261 pages, 300,000 customers; times are sums over the stage's tasks.
+
+A round 0: execution 5, stage 19, 16 tasks, 4,000,000 input rows; run 8,406 ms (2,102 ns/row), CPU 6,337 ms (1,584 ns/row), GC 220 ms
+    WholeStageCodegen (3): duration = 7,985
+A round 1: execution 17, stage 127, 16 tasks, 4,000,000 input rows; run 5,263 ms (1,316 ns/row), CPU 4,688 ms (1,172 ns/row), GC 134 ms
+    WholeStageCodegen (3): duration = 5,086
+B round 0: execution 6, stage 28, 16 tasks, 4,000,000 input rows; run 61,681 ms (15,420 ns/row), CPU 5,576 ms (1,394 ns/row), GC 872 ms
+    BatchEvalPython: data returned from Python workers = 45,174,619
+    BatchEvalPython: data sent to Python workers = 607,973,297
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 109,834
+    WholeStageCodegen (4): duration = 58,998
+B round 1: execution 18, stage 136, 16 tasks, 4,000,000 input rows; run 60,013 ms (15,003 ns/row), CPU 5,623 ms (1,406 ns/row), GC 864 ms
+    BatchEvalPython: data returned from Python workers = 45,174,619
+    BatchEvalPython: data sent to Python workers = 607,973,297
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 92,847
+    WholeStageCodegen (4): duration = 59,298
+C round 0: execution 7, stage 37, 16 tasks, 4,000,000 input rows; run 59,118 ms (14,780 ns/row), CPU 5,362 ms (1,341 ns/row), GC 956 ms
+    BatchEvalPython: data returned from Python workers = 45,174,619
+    BatchEvalPython: data sent to Python workers = 607,973,297
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 104,888
+    WholeStageCodegen (4): duration = 58,419
+C round 1: execution 19, stage 145, 16 tasks, 4,000,000 input rows; run 61,403 ms (15,351 ns/row), CPU 5,739 ms (1,435 ns/row), GC 920 ms
+    BatchEvalPython: data returned from Python workers = 45,174,619
+    BatchEvalPython: data sent to Python workers = 607,973,297
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 95,371
+    WholeStageCodegen (4): duration = 60,795
+D round 0: execution 8, stage 46, 16 tasks, 4,000,000 input rows; run 59,435 ms (14,859 ns/row), CPU 5,538 ms (1,384 ns/row), GC 884 ms
+    BatchEvalPython: data returned from Python workers = 45,174,619
+    BatchEvalPython: data sent to Python workers = 607,973,297
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 105,506
+    WholeStageCodegen (4): duration = 58,794
+D round 1: execution 20, stage 154, 16 tasks, 4,000,000 input rows; run 59,852 ms (14,963 ns/row), CPU 5,472 ms (1,368 ns/row), GC 764 ms
+    BatchEvalPython: data returned from Python workers = 45,174,619
+    BatchEvalPython: data sent to Python workers = 607,973,297
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 93,050
+    WholeStageCodegen (4): duration = 59,233
+D2 round 0: execution 9, stage 55, 16 tasks, 4,000,000 input rows; run 77,389 ms (19,347 ns/row), CPU 5,226 ms (1,306 ns/row), GC 752 ms
+    ArrowEvalPython: data returned from Python workers = 67,686,448
+    ArrowEvalPython: data sent to Python workers = 587,334,112
+    ArrowEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 118,507
+    WholeStageCodegen (4): duration = 76,419
+D2 round 1: execution 21, stage 163, 16 tasks, 4,000,000 input rows; run 73,237 ms (18,309 ns/row), CPU 4,671 ms (1,168 ns/row), GC 556 ms
+    ArrowEvalPython: data returned from Python workers = 67,686,448
+    ArrowEvalPython: data sent to Python workers = 587,334,112
+    ArrowEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 99,364
+    WholeStageCodegen (4): duration = 72,636
+E round 0: execution 10, stage 64, 16 tasks, 4,000,000 input rows; run 43,127 ms (10,782 ns/row), CPU 6,120 ms (1,530 ns/row), GC 668 ms
+    BatchEvalPython: data returned from Python workers = 45,174,619
+    BatchEvalPython: data sent to Python workers = 429,394,961
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 60,826
+    WholeStageCodegen (4): duration = 42,222
+E round 1: execution 22, stage 172, 16 tasks, 4,000,000 input rows; run 40,465 ms (10,116 ns/row), CPU 5,660 ms (1,415 ns/row), GC 792 ms
+    BatchEvalPython: data returned from Python workers = 45,174,619
+    BatchEvalPython: data sent to Python workers = 429,394,961
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 47,998
+    WholeStageCodegen (4): duration = 39,706
+F round 0: execution 11, stage 73, 16 tasks, 4,000,000 input rows; run 73,287 ms (18,322 ns/row), CPU 5,125 ms (1,281 ns/row), GC 548 ms
+    ArrowEvalPython: data returned from Python workers = 67,686,448
+    ArrowEvalPython: data sent to Python workers = 422,152,376
+    ArrowEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 94,754
+    WholeStageCodegen (4): duration = 72,665
+F round 1: execution 23, stage 181, 16 tasks, 4,000,000 input rows; run 70,631 ms (17,658 ns/row), CPU 4,773 ms (1,193 ns/row), GC 544 ms
+    ArrowEvalPython: data returned from Python workers = 67,686,448
+    ArrowEvalPython: data sent to Python workers = 422,152,376
+    ArrowEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 75,604
+    WholeStageCodegen (4): duration = 70,037
+G round 0: execution 12, stage 82, 16 tasks, 4,000,000 input rows; run 22,686 ms (5,672 ns/row), CPU 20,002 ms (5,000 ns/row), GC 491 ms
+    WholeStageCodegen (3): duration = 22,411
+    WholeStageCodegen (4): duration = 22,250
+G round 1: execution 24, stage 190, 16 tasks, 4,000,000 input rows; run 21,991 ms (5,498 ns/row), CPU 20,909 ms (5,227 ns/row), GC 302 ms
+    WholeStageCodegen (3): duration = 21,776
+    WholeStageCodegen (4): duration = 21,727
+H1 round 0: execution 13, stage 91, 16 tasks, 4,000,000 input rows; run 13,429 ms (3,357 ns/row), CPU 4,121 ms (1,030 ns/row), GC 344 ms
+    BatchEvalPython: data returned from Python workers = 4,315,806
+    BatchEvalPython: data sent to Python workers = 429,394,961
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 20,490
+    WholeStageCodegen (4): duration = 12,780
+H1 round 1: execution 25, stage 199, 16 tasks, 4,000,000 input rows; run 13,698 ms (3,424 ns/row), CPU 4,348 ms (1,087 ns/row), GC 391 ms
+    BatchEvalPython: data returned from Python workers = 4,315,806
+    BatchEvalPython: data sent to Python workers = 429,394,961
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 20,533
+    WholeStageCodegen (4): duration = 13,139
+H2 round 0: execution 14, stage 100, 16 tasks, 4,000,000 input rows; run 11,145 ms (2,786 ns/row), CPU 3,709 ms (927 ns/row), GC 300 ms
+    BatchEvalPython: data returned from Python workers = 4,315,806
+    BatchEvalPython: data sent to Python workers = 30,098,045
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 11,934
+    WholeStageCodegen (4): duration = 10,532
+H2 round 1: execution 26, stage 208, 16 tasks, 4,000,000 input rows; run 9,299 ms (2,325 ns/row), CPU 3,379 ms (845 ns/row), GC 232 ms
+    BatchEvalPython: data returned from Python workers = 4,315,806
+    BatchEvalPython: data sent to Python workers = 30,098,045
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 8,234
+    WholeStageCodegen (4): duration = 8,636
+H3 round 0: execution 15, stage 109, 16 tasks, 4,000,000 input rows; run 14,138 ms (3,534 ns/row), CPU 3,713 ms (928 ns/row), GC 432 ms
+    BatchEvalPython: data returned from Python workers = 4,315,806
+    BatchEvalPython: data sent to Python workers = 541,006,421
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 23,954
+    WholeStageCodegen (4): duration = 13,539
+H3 round 1: execution 27, stage 217, 16 tasks, 4,000,000 input rows; run 14,579 ms (3,645 ns/row), CPU 4,175 ms (1,044 ns/row), GC 212 ms
+    BatchEvalPython: data returned from Python workers = 4,315,806
+    BatchEvalPython: data sent to Python workers = 541,006,421
+    BatchEvalPython: number of output rows = 3,720,382
+    WholeStageCodegen (3): duration = 24,376
+    WholeStageCodegen (4): duration = 13,965
+Z round 0: execution 4, stage 10, 16 tasks, 4,000,000 input rows; run 5,765 ms (1,441 ns/row), CPU 3,912 ms (978 ns/row), GC 84 ms
+    WholeStageCodegen (3): duration = 5,404
+Z round 1: execution 16, stage 118, 16 tasks, 4,000,000 input rows; run 3,538 ms (884 ns/row), CPU 3,131 ms (783 ns/row), GC 73 ms
+    WholeStageCodegen (3): duration = 3,330
+
+Median over the rounds (run, CPU ns per input row of the scan stage):
+  A: run 1,709, CPU 1,378
+  B: run 15,212, CPU 1,400
+  C: run 15,065, CPU 1,388
+  D: run 14,911, CPU 1,376
+  D2: run 18,828, CPU 1,237
+  E: run 10,449, CPU 1,472
+  F: run 17,990, CPU 1,237
+  G: run 5,585, CPU 5,114
+  H1: run 3,391, CPU 1,059
+  H2: run 2,556, CPU 886
+  H3: run 3,590, CPU 986
+  Z: run 1,163, CPU 880
+
+Plans (round 0):
+
+== B round 0, execution 6: initial plan
+== Physical Plan ==
+OverwriteByExpression (21)
++- AdaptiveSparkPlan (20)
+   +- Project (19)
+      +- SortMergeJoin Inner (18)
+         :- Sort (12)
+         :  +- Exchange (11)
+         :     +- Project (10)
+         :        +- BroadcastHashJoin Inner BuildRight (9)
+         :           :- Project (5)
+         :           :  +- BatchEvalPython (4)
+         :           :     +- Project (3)
+         :           :        +- Filter (2)
+         :           :           +- Scan parquet  (1)
+         :           +- BroadcastExchange (8)
+         :              +- Filter (7)
+         :                 +- Scan parquet  (6)
+         +- Sort (17)
+            +- Exchange (16)
+               +- Project (15)
+                  +- Filter (14)
+                     +- Scan parquet  (13)
+
+
+(1) Scan parquet 
+Output [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/events/dt=2026-12-08]
+PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+
+(2) Filter
+Input [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+Condition : (((isnotnull(is_bot#317) AND NOT is_bot#317) AND isnotnull(page_id#311L)) AND isnotnull(customer_id#310L))
+
+(3) Project
+Output [11]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318]
+Input [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+
+(4) BatchEvalPython
+Input [11]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318]
+Arguments: [utm_value(page_url#313, utm_source)#348, utm_value(page_url#313, utm_medium)#350, utm_value(page_url#313, utm_campaign)#352], [pythonUDF0#427, pythonUDF1#428, pythonUDF2#429]
+
+(5) Project
+Output [13]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, device#314, country#315, revenue#316, pythonUDF0#427 AS utm_source#349, pythonUDF1#428 AS utm_medium#351, pythonUDF2#429 AS campaign#353, dt#318]
+Input [14]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318, pythonUDF0#427, pythonUDF1#428, pythonUDF2#429]
+
+(6) Scan parquet 
+Output [3]: [page_id#331L, page_type#332, funnel_step#333]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/pages]
+PushedFilters: [IsNotNull(page_id)]
+ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+
+(7) Filter
+Input [3]: [page_id#331L, page_type#332, funnel_step#333]
+Condition : isnotnull(page_id#331L)
+
+(8) BroadcastExchange
+Input [3]: [page_id#331L, page_type#332, funnel_step#333]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=609]
+
+(9) BroadcastHashJoin
+Left keys [1]: [page_id#311L]
+Right keys [1]: [page_id#331L]
+Join type: Inner
+Join condition: None
+
+(10) Project
+Output [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Input [16]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_id#331L, page_type#332, funnel_step#333]
+
+(11) Exchange
+Input [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=614]
+
+(12) Sort
+Input [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Arguments: [customer_id#310L ASC NULLS FIRST], false, 0
+
+(13) Scan parquet 
+Output [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/customers]
+PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+
+(14) Filter
+Input [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+Condition : ((isnotnull(is_deleted#341) AND NOT is_deleted#341) AND isnotnull(customer_id#337L))
+
+(15) Project
+Output [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Input [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+
+(16) Exchange
+Input [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Arguments: hashpartitioning(customer_id#337L, 24), ENSURE_REQUIREMENTS, [plan_id=615]
+
+(17) Sort
+Input [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Arguments: [customer_id#337L ASC NULLS FIRST], false, 0
+
+(18) SortMergeJoin
+Left keys [1]: [customer_id#310L]
+Right keys [1]: [customer_id#337L]
+Join type: Inner
+Join condition: None
+
+(19) Project
+Output [18]: [customer_id#310L, page_id#311L, event_id#307L, event_ts#308, session_id#309L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, segment#338, loyalty_tier#339, home_country#340]
+Input [19]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+
+(20) AdaptiveSparkPlan
+Output [18]: [customer_id#310L, page_id#311L, event_id#307L, event_ts#308, session_id#309L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, segment#338, loyalty_tier#339, home_country#340]
+Arguments: isFinalPlan=false
+
+(21) OverwriteByExpression
+Input [18]: [customer_id#310L, page_id#311L, event_id#307L, event_ts#308, session_id#309L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, segment#338, loyalty_tier#339, home_country#340]
+Arguments: org.apache.spark.sql.execution.datasources.v2.DataSourceV2Strategy$$Lambda$3822/0x00007f1da10b3138@7da0130a, org.apache.spark.sql.execution.datasources.noop.NoopWrite$@b6320c1
+
+
+== B round 0, execution 6: final plan
+== Physical Plan ==
+OverwriteByExpression (45)
++- AdaptiveSparkPlan (44)
+   +- == Final Plan ==
+      * Project (27)
+      +- * SortMergeJoin Inner (26)
+         :- * Sort (17)
+         :  +- AQEShuffleRead (16)
+         :     +- ShuffleQueryStage (15), Statistics(sizeInBytes=607.4 MiB, rowCount=3.72E+6)
+         :        +- Exchange (14)
+         :           +- * Project (13)
+         :              +- * BroadcastHashJoin Inner BuildRight (12)
+         :                 :- * Project (6)
+         :                 :  +- BatchEvalPython (5)
+         :                 :     +- * Project (4)
+         :                 :        +- * Filter (3)
+         :                 :           +- * ColumnarToRow (2)
+         :                 :              +- Scan parquet  (1)
+         :                 +- BroadcastQueryStage (11), Statistics(sizeInBytes=4.4 MiB, rowCount=4.63E+4)
+         :                    +- BroadcastExchange (10)
+         :                       +- * Filter (9)
+         :                          +- * ColumnarToRow (8)
+         :                             +- Scan parquet  (7)
+         +- * Sort (25)
+            +- AQEShuffleRead (24)
+               +- ShuffleQueryStage (23), Statistics(sizeInBytes=17.8 MiB, rowCount=2.91E+5)
+                  +- Exchange (22)
+                     +- * Project (21)
+                        +- * Filter (20)
+                           +- * ColumnarToRow (19)
+                              +- Scan parquet  (18)
+   +- == Initial Plan ==
+      Project (43)
+      +- SortMergeJoin Inner (42)
+         :- Sort (37)
+         :  +- Exchange (36)
+         :     +- Project (35)
+         :        +- BroadcastHashJoin Inner BuildRight (34)
+         :           :- Project (31)
+         :           :  +- BatchEvalPython (30)
+         :           :     +- Project (29)
+         :           :        +- Filter (28)
+         :           :           +- Scan parquet  (1)
+         :           +- BroadcastExchange (33)
+         :              +- Filter (32)
+         :                 +- Scan parquet  (7)
+         +- Sort (41)
+            +- Exchange (40)
+               +- Project (39)
+                  +- Filter (38)
+                     +- Scan parquet  (18)
+
+
+(1) Scan parquet 
+Output [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/events/dt=2026-12-08]
+PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+
+(2) ColumnarToRow [codegen id : 3]
+Input [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+
+(3) Filter [codegen id : 3]
+Input [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+Condition : (((isnotnull(is_bot#317) AND NOT is_bot#317) AND isnotnull(page_id#311L)) AND isnotnull(customer_id#310L))
+
+(4) Project [codegen id : 3]
+Output [11]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318]
+Input [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+
+(5) BatchEvalPython
+Input [11]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318]
+Arguments: [utm_value(page_url#313, utm_source)#348, utm_value(page_url#313, utm_medium)#350, utm_value(page_url#313, utm_campaign)#352], [pythonUDF0#427, pythonUDF1#428, pythonUDF2#429]
+
+(6) Project [codegen id : 4]
+Output [13]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, device#314, country#315, revenue#316, pythonUDF0#427 AS utm_source#349, pythonUDF1#428 AS utm_medium#351, pythonUDF2#429 AS campaign#353, dt#318]
+Input [14]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318, pythonUDF0#427, pythonUDF1#428, pythonUDF2#429]
+
+(7) Scan parquet 
+Output [3]: [page_id#331L, page_type#332, funnel_step#333]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/pages]
+PushedFilters: [IsNotNull(page_id)]
+ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+
+(8) ColumnarToRow [codegen id : 1]
+Input [3]: [page_id#331L, page_type#332, funnel_step#333]
+
+(9) Filter [codegen id : 1]
+Input [3]: [page_id#331L, page_type#332, funnel_step#333]
+Condition : isnotnull(page_id#331L)
+
+(10) BroadcastExchange
+Input [3]: [page_id#331L, page_type#332, funnel_step#333]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=647]
+
+(11) BroadcastQueryStage
+Output [3]: [page_id#331L, page_type#332, funnel_step#333]
+Arguments: 0
+
+(12) BroadcastHashJoin [codegen id : 4]
+Left keys [1]: [page_id#311L]
+Right keys [1]: [page_id#331L]
+Join type: Inner
+Join condition: None
+
+(13) Project [codegen id : 4]
+Output [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Input [16]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_id#331L, page_type#332, funnel_step#333]
+
+(14) Exchange
+Input [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=747]
+
+(15) ShuffleQueryStage
+Output [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Arguments: 2
+
+(16) AQEShuffleRead
+Input [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Arguments: coalesced
+
+(17) Sort [codegen id : 5]
+Input [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Arguments: [customer_id#310L ASC NULLS FIRST], false, 0
+
+(18) Scan parquet 
+Output [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/customers]
+PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+
+(19) ColumnarToRow [codegen id : 2]
+Input [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+
+(20) Filter [codegen id : 2]
+Input [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+Condition : ((isnotnull(is_deleted#341) AND NOT is_deleted#341) AND isnotnull(customer_id#337L))
+
+(21) Project [codegen id : 2]
+Output [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Input [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+
+(22) Exchange
+Input [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Arguments: hashpartitioning(customer_id#337L, 24), ENSURE_REQUIREMENTS, [plan_id=675]
+
+(23) ShuffleQueryStage
+Output [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Arguments: 1
+
+(24) AQEShuffleRead
+Input [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Arguments: coalesced
+
+(25) Sort [codegen id : 6]
+Input [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Arguments: [customer_id#337L ASC NULLS FIRST], false, 0
+
+(26) SortMergeJoin [codegen id : 7]
+Left keys [1]: [customer_id#310L]
+Right keys [1]: [customer_id#337L]
+Join type: Inner
+Join condition: None
+
+(27) Project [codegen id : 7]
+Output [18]: [customer_id#310L, page_id#311L, event_id#307L, event_ts#308, session_id#309L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, segment#338, loyalty_tier#339, home_country#340]
+Input [19]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+
+(28) Filter
+Input [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+Condition : (((isnotnull(is_bot#317) AND NOT is_bot#317) AND isnotnull(page_id#311L)) AND isnotnull(customer_id#310L))
+
+(29) Project
+Output [11]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318]
+Input [12]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, is_bot#317, dt#318]
+
+(30) BatchEvalPython
+Input [11]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318]
+Arguments: [utm_value(page_url#313, utm_source)#348, utm_value(page_url#313, utm_medium)#350, utm_value(page_url#313, utm_campaign)#352], [pythonUDF0#427, pythonUDF1#428, pythonUDF2#429]
+
+(31) Project
+Output [13]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, device#314, country#315, revenue#316, pythonUDF0#427 AS utm_source#349, pythonUDF1#428 AS utm_medium#351, pythonUDF2#429 AS campaign#353, dt#318]
+Input [14]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, page_url#313, device#314, country#315, revenue#316, dt#318, pythonUDF0#427, pythonUDF1#428, pythonUDF2#429]
+
+(32) Filter
+Input [3]: [page_id#331L, page_type#332, funnel_step#333]
+Condition : isnotnull(page_id#331L)
+
+(33) BroadcastExchange
+Input [3]: [page_id#331L, page_type#332, funnel_step#333]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=609]
+
+(34) BroadcastHashJoin
+Left keys [1]: [page_id#311L]
+Right keys [1]: [page_id#331L]
+Join type: Inner
+Join condition: None
+
+(35) Project
+Output [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Input [16]: [event_id#307L, event_ts#308, session_id#309L, customer_id#310L, page_id#311L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_id#331L, page_type#332, funnel_step#333]
+
+(36) Exchange
+Input [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Arguments: hashpartitioning(customer_id#310L, 24), ENSURE_REQUIREMENTS, [plan_id=614]
+
+(37) Sort
+Input [15]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333]
+Arguments: [customer_id#310L ASC NULLS FIRST], false, 0
+
+(38) Filter
+Input [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+Condition : ((isnotnull(is_deleted#341) AND NOT is_deleted#341) AND isnotnull(customer_id#337L))
+
+(39) Project
+Output [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Input [5]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340, is_deleted#341]
+
+(40) Exchange
+Input [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Arguments: hashpartitioning(customer_id#337L, 24), ENSURE_REQUIREMENTS, [plan_id=615]
+
+(41) Sort
+Input [4]: [customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+Arguments: [customer_id#337L ASC NULLS FIRST], false, 0
+
+(42) SortMergeJoin
+Left keys [1]: [customer_id#310L]
+Right keys [1]: [customer_id#337L]
+Join type: Inner
+Join condition: None
+
+(43) Project
+Output [18]: [customer_id#310L, page_id#311L, event_id#307L, event_ts#308, session_id#309L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, segment#338, loyalty_tier#339, home_country#340]
+Input [19]: [page_id#311L, event_id#307L, event_ts#308, session_id#309L, customer_id#310L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, customer_id#337L, segment#338, loyalty_tier#339, home_country#340]
+
+(44) AdaptiveSparkPlan
+Output [18]: [customer_id#310L, page_id#311L, event_id#307L, event_ts#308, session_id#309L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, segment#338, loyalty_tier#339, home_country#340]
+Arguments: isFinalPlan=true
+
+(45) OverwriteByExpression
+Input [18]: [customer_id#310L, page_id#311L, event_id#307L, event_ts#308, session_id#309L, event_type#312, device#314, country#315, revenue#316, utm_source#349, utm_medium#351, campaign#353, dt#318, page_type#332, funnel_step#333, segment#338, loyalty_tier#339, home_country#340]
+Arguments: org.apache.spark.sql.execution.datasources.v2.DataSourceV2Strategy$$Lambda$3822/0x00007f1da10b3138@7da0130a, org.apache.spark.sql.execution.datasources.noop.NoopWrite$@b6320c1
+
+
+
+== D round 0, execution 8: initial plan
+== Physical Plan ==
+OverwriteByExpression (21)
++- AdaptiveSparkPlan (20)
+   +- Project (19)
+      +- SortMergeJoin Inner (18)
+         :- Sort (12)
+         :  +- Exchange (11)
+         :     +- Project (10)
+         :        +- BroadcastHashJoin Inner BuildRight (9)
+         :           :- Project (5)
+         :           :  +- BatchEvalPython (4)
+         :           :     +- Project (3)
+         :           :        +- Filter (2)
+         :           :           +- Scan parquet  (1)
+         :           +- BroadcastExchange (8)
+         :              +- Filter (7)
+         :                 +- Scan parquet  (6)
+         +- Sort (17)
+            +- Exchange (16)
+               +- Project (15)
+                  +- Filter (14)
+                     +- Scan parquet  (13)
+
+
+(1) Scan parquet 
+Output [12]: [event_id#553L, event_ts#554, session_id#555L, customer_id#556L, page_id#557L, event_type#558, page_url#559, device#560, country#561, revenue#562, is_bot#563, dt#564]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/events/dt=2026-12-08]
+PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+
+(2) Filter
+Input [12]: [event_id#553L, event_ts#554, session_id#555L, customer_id#556L, page_id#557L, event_type#558, page_url#559, device#560, country#561, revenue#562, is_bot#563, dt#564]
+Condition : (((isnotnull(is_bot#563) AND NOT is_bot#563) AND isnotnull(page_id#557L)) AND isnotnull(customer_id#556L))
+
+(3) Project
+Output [11]: [event_id#553L, event_ts#554, session_id#555L, customer_id#556L, page_id#557L, event_type#558, page_url#559, device#560, country#561, revenue#562, dt#564]
+Input [12]: [event_id#553L, event_ts#554, session_id#555L, customer_id#556L, page_id#557L, event_type#558, page_url#559, device#560, country#561, revenue#562, is_bot#563, dt#564]
+
+(4) BatchEvalPython
+Input [11]: [event_id#553L, event_ts#554, session_id#555L, customer_id#556L, page_id#557L, event_type#558, page_url#559, device#560, country#561, revenue#562, dt#564]
+Arguments: [utm_value(page_url#559, utm_source)#594, utm_value(page_url#559, utm_medium)#596, utm_value(page_url#559, utm_campaign)#598], [pythonUDF0#673, pythonUDF1#674, pythonUDF2#675]
+
+(5) Project
+Output [13]: [event_id#553L, event_ts#554, session_id#555L, customer_id#556L, page_id#557L, event_type#558, device#560, country#561, revenue#562, pythonUDF0#673 AS utm_source#595, pythonUDF1#674 AS utm_medium#597, pythonUDF2#675 AS campaign#599, dt#564]
+Input [14]: [event_id#553L, event_ts#554, session_id#555L, customer_id#556L, page_id#557L, event_type#558, page_url#559, device#560, country#561, revenue#562, dt#564, pythonUDF0#673, pythonUDF1#674, pythonUDF2#675]
+
+(6) Scan parquet 
+Output [3]: [page_id#577L, page_type#578, funnel_step#579]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/pages]
+PushedFilters: [IsNotNull(page_id)]
+ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+
+(7) Filter
+Input [3]: [page_id#577L, page_type#578, funnel_step#579]
+Condition : isnotnull(page_id#577L)
+
+(8) BroadcastExchange
+Input [3]: [page_id#577L, page_type#578, funnel_step#579]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1155]
+
+(9) BroadcastHashJoin
+Left keys [1]: [page_id#557L]
+Right keys [1]: [page_id#577L]
+Join type: Inner
+Join condition: None
+
+(10) Project
+Output [15]: [page_id#557L, event_id#553L, event_ts#554, session_id#555L, customer_id#556L, event_type#558, device#560, country#561, revenue#562, utm_source#595, utm_medium#597, campaign#599, dt#564, page_type#578, funnel_step#579]
+Input [16]: [event_id#553L, event_ts#554, session_id#555L, customer_id#556L, page_id#557L, event_type#558, device#560, country#561, revenue#562, utm_source#595, utm_medium#597, campaign#599, dt#564, page_id#577L, page_type#578, funnel_step#579]
+
+(11) Exchange
+Input [15]: [page_id#557L, event_id#553L, event_ts#554, session_id#555L, customer_id#556L, event_type#558, device#560, country#561, revenue#562, utm_source#595, utm_medium#597, campaign#599, dt#564, page_type#578, funnel_step#579]
+Arguments: hashpartitioning(customer_id#556L, 24), ENSURE_REQUIREMENTS, [plan_id=1160]
+
+(12) Sort
+Input [15]: [page_id#557L, event_id#553L, event_ts#554, session_id#555L, customer_id#556L, event_type#558, device#560, country#561, revenue#562, utm_source#595, utm_medium#597, campaign#599, dt#564, page_type#578, funnel_step#579]
+Arguments: [customer_id#556L ASC NULLS FIRST], false, 0
+
+(13) Scan parquet 
+Output [5]: [customer_id#583L, segment#584, loyalty_tier#585, home_country#586, is_deleted#587]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/customers]
+PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+
+(14) Filter
+Input [5]: [customer_id#583L, segment#584, loyalty_tier#585, home_country#586, is_deleted#587]
+Condition : ((isnotnull(is_deleted#587) AND NOT is_deleted#587) AND isnotnull(customer_id#583L))
+
+(15) Project
+Output [4]: [customer_id#583L, segment#584, loyalty_tier#585, home_country#586]
+Input [5]: [customer_id#583L, segment#584, loyalty_tier#585, home_country#586, is_deleted#587]
+
+(16) Exchange
+Input [4]: [customer_id#583L, segment#584, loyalty_tier#585, home_country#586]
+Arguments: hashpartitioning(customer_id#583L, 24), ENSURE_REQUIREMENTS, [plan_id=1161]
+
+(17) Sort
+Input [4]: [customer_id#583L, segment#584, loyalty_tier#585, home_country#586]
+Arguments: [customer_id#583L ASC NULLS FIRST], false, 0
+
+(18) SortMergeJoin
+Left keys [1]: [customer_id#556L]
+Right keys [1]: [customer_id#583L]
+Join type: Inner
+Join condition: None
+
+(19) Project
+Output [18]: [customer_id#556L, page_id#557L, event_id#553L, event_ts#554, session_id#555L, event_type#558, device#560, country#561, revenue#562, utm_source#595, utm_medium#597, campaign#599, dt#564, page_type#578, funnel_step#579, segment#584, loyalty_tier#585, home_country#586]
+Input [19]: [page_id#557L, event_id#553L, event_ts#554, session_id#555L, customer_id#556L, event_type#558, device#560, country#561, revenue#562, utm_source#595, utm_medium#597, campaign#599, dt#564, page_type#578, funnel_step#579, customer_id#583L, segment#584, loyalty_tier#585, home_country#586]
+
+(20) AdaptiveSparkPlan
+Output [18]: [customer_id#556L, page_id#557L, event_id#553L, event_ts#554, session_id#555L, event_type#558, device#560, country#561, revenue#562, utm_source#595, utm_medium#597, campaign#599, dt#564, page_type#578, funnel_step#579, segment#584, loyalty_tier#585, home_country#586]
+Arguments: isFinalPlan=false
+
+(21) OverwriteByExpression
+Input [18]: [customer_id#556L, page_id#557L, event_id#553L, event_ts#554, session_id#555L, event_type#558, device#560, country#561, revenue#562, utm_source#595, utm_medium#597, campaign#599, dt#564, page_type#578, funnel_step#579, segment#584, loyalty_tier#585, home_country#586]
+Arguments: org.apache.spark.sql.execution.datasources.v2.DataSourceV2Strategy$$Lambda$3822/0x00007f1da10b3138@6c6c505c, org.apache.spark.sql.execution.datasources.noop.NoopWrite$@b6320c1
+
+
+
+== D2 round 0, execution 9: initial plan
+== Physical Plan ==
+OverwriteByExpression (21)
++- AdaptiveSparkPlan (20)
+   +- Project (19)
+      +- SortMergeJoin Inner (18)
+         :- Sort (12)
+         :  +- Exchange (11)
+         :     +- Project (10)
+         :        +- BroadcastHashJoin Inner BuildRight (9)
+         :           :- Project (5)
+         :           :  +- ArrowEvalPython (4)
+         :           :     +- Project (3)
+         :           :        +- Filter (2)
+         :           :           +- Scan parquet  (1)
+         :           +- BroadcastExchange (8)
+         :              +- Filter (7)
+         :                 +- Scan parquet  (6)
+         +- Sort (17)
+            +- Exchange (16)
+               +- Project (15)
+                  +- Filter (14)
+                     +- Scan parquet  (13)
+
+
+(1) Scan parquet 
+Output [12]: [event_id#676L, event_ts#677, session_id#678L, customer_id#679L, page_id#680L, event_type#681, page_url#682, device#683, country#684, revenue#685, is_bot#686, dt#687]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/events/dt=2026-12-08]
+PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+
+(2) Filter
+Input [12]: [event_id#676L, event_ts#677, session_id#678L, customer_id#679L, page_id#680L, event_type#681, page_url#682, device#683, country#684, revenue#685, is_bot#686, dt#687]
+Condition : (((isnotnull(is_bot#686) AND NOT is_bot#686) AND isnotnull(page_id#680L)) AND isnotnull(customer_id#679L))
+
+(3) Project
+Output [11]: [event_id#676L, event_ts#677, session_id#678L, customer_id#679L, page_id#680L, event_type#681, page_url#682, device#683, country#684, revenue#685, dt#687]
+Input [12]: [event_id#676L, event_ts#677, session_id#678L, customer_id#679L, page_id#680L, event_type#681, page_url#682, device#683, country#684, revenue#685, is_bot#686, dt#687]
+
+(4) ArrowEvalPython
+Input [11]: [event_id#676L, event_ts#677, session_id#678L, customer_id#679L, page_id#680L, event_type#681, page_url#682, device#683, country#684, revenue#685, dt#687]
+Arguments: [utm_value(page_url#682, utm_source)#717, utm_value(page_url#682, utm_medium)#719, utm_value(page_url#682, utm_campaign)#721], [pythonUDF0#796, pythonUDF1#797, pythonUDF2#798], 101
+
+(5) Project
+Output [13]: [event_id#676L, event_ts#677, session_id#678L, customer_id#679L, page_id#680L, event_type#681, device#683, country#684, revenue#685, pythonUDF0#796 AS utm_source#718, pythonUDF1#797 AS utm_medium#720, pythonUDF2#798 AS campaign#722, dt#687]
+Input [14]: [event_id#676L, event_ts#677, session_id#678L, customer_id#679L, page_id#680L, event_type#681, page_url#682, device#683, country#684, revenue#685, dt#687, pythonUDF0#796, pythonUDF1#797, pythonUDF2#798]
+
+(6) Scan parquet 
+Output [3]: [page_id#700L, page_type#701, funnel_step#702]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/pages]
+PushedFilters: [IsNotNull(page_id)]
+ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+
+(7) Filter
+Input [3]: [page_id#700L, page_type#701, funnel_step#702]
+Condition : isnotnull(page_id#700L)
+
+(8) BroadcastExchange
+Input [3]: [page_id#700L, page_type#701, funnel_step#702]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1419]
+
+(9) BroadcastHashJoin
+Left keys [1]: [page_id#680L]
+Right keys [1]: [page_id#700L]
+Join type: Inner
+Join condition: None
+
+(10) Project
+Output [15]: [page_id#680L, event_id#676L, event_ts#677, session_id#678L, customer_id#679L, event_type#681, device#683, country#684, revenue#685, utm_source#718, utm_medium#720, campaign#722, dt#687, page_type#701, funnel_step#702]
+Input [16]: [event_id#676L, event_ts#677, session_id#678L, customer_id#679L, page_id#680L, event_type#681, device#683, country#684, revenue#685, utm_source#718, utm_medium#720, campaign#722, dt#687, page_id#700L, page_type#701, funnel_step#702]
+
+(11) Exchange
+Input [15]: [page_id#680L, event_id#676L, event_ts#677, session_id#678L, customer_id#679L, event_type#681, device#683, country#684, revenue#685, utm_source#718, utm_medium#720, campaign#722, dt#687, page_type#701, funnel_step#702]
+Arguments: hashpartitioning(customer_id#679L, 24), ENSURE_REQUIREMENTS, [plan_id=1424]
+
+(12) Sort
+Input [15]: [page_id#680L, event_id#676L, event_ts#677, session_id#678L, customer_id#679L, event_type#681, device#683, country#684, revenue#685, utm_source#718, utm_medium#720, campaign#722, dt#687, page_type#701, funnel_step#702]
+Arguments: [customer_id#679L ASC NULLS FIRST], false, 0
+
+(13) Scan parquet 
+Output [5]: [customer_id#706L, segment#707, loyalty_tier#708, home_country#709, is_deleted#710]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/customers]
+PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+
+(14) Filter
+Input [5]: [customer_id#706L, segment#707, loyalty_tier#708, home_country#709, is_deleted#710]
+Condition : ((isnotnull(is_deleted#710) AND NOT is_deleted#710) AND isnotnull(customer_id#706L))
+
+(15) Project
+Output [4]: [customer_id#706L, segment#707, loyalty_tier#708, home_country#709]
+Input [5]: [customer_id#706L, segment#707, loyalty_tier#708, home_country#709, is_deleted#710]
+
+(16) Exchange
+Input [4]: [customer_id#706L, segment#707, loyalty_tier#708, home_country#709]
+Arguments: hashpartitioning(customer_id#706L, 24), ENSURE_REQUIREMENTS, [plan_id=1425]
+
+(17) Sort
+Input [4]: [customer_id#706L, segment#707, loyalty_tier#708, home_country#709]
+Arguments: [customer_id#706L ASC NULLS FIRST], false, 0
+
+(18) SortMergeJoin
+Left keys [1]: [customer_id#679L]
+Right keys [1]: [customer_id#706L]
+Join type: Inner
+Join condition: None
+
+(19) Project
+Output [18]: [customer_id#679L, page_id#680L, event_id#676L, event_ts#677, session_id#678L, event_type#681, device#683, country#684, revenue#685, utm_source#718, utm_medium#720, campaign#722, dt#687, page_type#701, funnel_step#702, segment#707, loyalty_tier#708, home_country#709]
+Input [19]: [page_id#680L, event_id#676L, event_ts#677, session_id#678L, customer_id#679L, event_type#681, device#683, country#684, revenue#685, utm_source#718, utm_medium#720, campaign#722, dt#687, page_type#701, funnel_step#702, customer_id#706L, segment#707, loyalty_tier#708, home_country#709]
+
+(20) AdaptiveSparkPlan
+Output [18]: [customer_id#679L, page_id#680L, event_id#676L, event_ts#677, session_id#678L, event_type#681, device#683, country#684, revenue#685, utm_source#718, utm_medium#720, campaign#722, dt#687, page_type#701, funnel_step#702, segment#707, loyalty_tier#708, home_country#709]
+Arguments: isFinalPlan=false
+
+(21) OverwriteByExpression
+Input [18]: [customer_id#679L, page_id#680L, event_id#676L, event_ts#677, session_id#678L, event_type#681, device#683, country#684, revenue#685, utm_source#718, utm_medium#720, campaign#722, dt#687, page_type#701, funnel_step#702, segment#707, loyalty_tier#708, home_country#709]
+Arguments: org.apache.spark.sql.execution.datasources.v2.DataSourceV2Strategy$$Lambda$3822/0x00007f1da10b3138@3719249a, org.apache.spark.sql.execution.datasources.noop.NoopWrite$@b6320c1
+
+
+
+== E round 0, execution 10: initial plan
+== Physical Plan ==
+OverwriteByExpression (21)
++- AdaptiveSparkPlan (20)
+   +- Project (19)
+      +- SortMergeJoin Inner (18)
+         :- Sort (12)
+         :  +- Exchange (11)
+         :     +- Project (10)
+         :        +- BroadcastHashJoin Inner BuildRight (9)
+         :           :- Project (5)
+         :           :  +- BatchEvalPython (4)
+         :           :     +- Project (3)
+         :           :        +- Filter (2)
+         :           :           +- Scan parquet  (1)
+         :           +- BroadcastExchange (8)
+         :              +- Filter (7)
+         :                 +- Scan parquet  (6)
+         +- Sort (17)
+            +- Exchange (16)
+               +- Project (15)
+                  +- Filter (14)
+                     +- Scan parquet  (13)
+
+
+(1) Scan parquet 
+Output [12]: [event_id#799L, event_ts#800, session_id#801L, customer_id#802L, page_id#803L, event_type#804, page_url#805, device#806, country#807, revenue#808, is_bot#809, dt#810]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/events/dt=2026-12-08]
+PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+
+(2) Filter
+Input [12]: [event_id#799L, event_ts#800, session_id#801L, customer_id#802L, page_id#803L, event_type#804, page_url#805, device#806, country#807, revenue#808, is_bot#809, dt#810]
+Condition : (((isnotnull(is_bot#809) AND NOT is_bot#809) AND isnotnull(page_id#803L)) AND isnotnull(customer_id#802L))
+
+(3) Project
+Output [11]: [event_id#799L, event_ts#800, session_id#801L, customer_id#802L, page_id#803L, event_type#804, page_url#805, device#806, country#807, revenue#808, dt#810]
+Input [12]: [event_id#799L, event_ts#800, session_id#801L, customer_id#802L, page_id#803L, event_type#804, page_url#805, device#806, country#807, revenue#808, is_bot#809, dt#810]
+
+(4) BatchEvalPython
+Input [11]: [event_id#799L, event_ts#800, session_id#801L, customer_id#802L, page_id#803L, event_type#804, page_url#805, device#806, country#807, revenue#808, dt#810]
+Arguments: [utm_all(page_url#805)#840], [pythonUDF0#934]
+
+(5) Project
+Output [13]: [event_id#799L, event_ts#800, session_id#801L, customer_id#802L, page_id#803L, event_type#804, device#806, country#807, revenue#808, pythonUDF0#934.source AS utm_source#855, pythonUDF0#934.medium AS utm_medium#856, pythonUDF0#934.campaign AS campaign#857, dt#810]
+Input [12]: [event_id#799L, event_ts#800, session_id#801L, customer_id#802L, page_id#803L, event_type#804, page_url#805, device#806, country#807, revenue#808, dt#810, pythonUDF0#934]
+
+(6) Scan parquet 
+Output [3]: [page_id#823L, page_type#824, funnel_step#825]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/pages]
+PushedFilters: [IsNotNull(page_id)]
+ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+
+(7) Filter
+Input [3]: [page_id#823L, page_type#824, funnel_step#825]
+Condition : isnotnull(page_id#823L)
+
+(8) BroadcastExchange
+Input [3]: [page_id#823L, page_type#824, funnel_step#825]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1683]
+
+(9) BroadcastHashJoin
+Left keys [1]: [page_id#803L]
+Right keys [1]: [page_id#823L]
+Join type: Inner
+Join condition: None
+
+(10) Project
+Output [15]: [page_id#803L, event_id#799L, event_ts#800, session_id#801L, customer_id#802L, event_type#804, device#806, country#807, revenue#808, utm_source#855, utm_medium#856, campaign#857, dt#810, page_type#824, funnel_step#825]
+Input [16]: [event_id#799L, event_ts#800, session_id#801L, customer_id#802L, page_id#803L, event_type#804, device#806, country#807, revenue#808, utm_source#855, utm_medium#856, campaign#857, dt#810, page_id#823L, page_type#824, funnel_step#825]
+
+(11) Exchange
+Input [15]: [page_id#803L, event_id#799L, event_ts#800, session_id#801L, customer_id#802L, event_type#804, device#806, country#807, revenue#808, utm_source#855, utm_medium#856, campaign#857, dt#810, page_type#824, funnel_step#825]
+Arguments: hashpartitioning(customer_id#802L, 24), ENSURE_REQUIREMENTS, [plan_id=1688]
+
+(12) Sort
+Input [15]: [page_id#803L, event_id#799L, event_ts#800, session_id#801L, customer_id#802L, event_type#804, device#806, country#807, revenue#808, utm_source#855, utm_medium#856, campaign#857, dt#810, page_type#824, funnel_step#825]
+Arguments: [customer_id#802L ASC NULLS FIRST], false, 0
+
+(13) Scan parquet 
+Output [5]: [customer_id#829L, segment#830, loyalty_tier#831, home_country#832, is_deleted#833]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/customers]
+PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+
+(14) Filter
+Input [5]: [customer_id#829L, segment#830, loyalty_tier#831, home_country#832, is_deleted#833]
+Condition : ((isnotnull(is_deleted#833) AND NOT is_deleted#833) AND isnotnull(customer_id#829L))
+
+(15) Project
+Output [4]: [customer_id#829L, segment#830, loyalty_tier#831, home_country#832]
+Input [5]: [customer_id#829L, segment#830, loyalty_tier#831, home_country#832, is_deleted#833]
+
+(16) Exchange
+Input [4]: [customer_id#829L, segment#830, loyalty_tier#831, home_country#832]
+Arguments: hashpartitioning(customer_id#829L, 24), ENSURE_REQUIREMENTS, [plan_id=1689]
+
+(17) Sort
+Input [4]: [customer_id#829L, segment#830, loyalty_tier#831, home_country#832]
+Arguments: [customer_id#829L ASC NULLS FIRST], false, 0
+
+(18) SortMergeJoin
+Left keys [1]: [customer_id#802L]
+Right keys [1]: [customer_id#829L]
+Join type: Inner
+Join condition: None
+
+(19) Project
+Output [18]: [customer_id#802L, page_id#803L, event_id#799L, event_ts#800, session_id#801L, event_type#804, device#806, country#807, revenue#808, utm_source#855, utm_medium#856, campaign#857, dt#810, page_type#824, funnel_step#825, segment#830, loyalty_tier#831, home_country#832]
+Input [19]: [page_id#803L, event_id#799L, event_ts#800, session_id#801L, customer_id#802L, event_type#804, device#806, country#807, revenue#808, utm_source#855, utm_medium#856, campaign#857, dt#810, page_type#824, funnel_step#825, customer_id#829L, segment#830, loyalty_tier#831, home_country#832]
+
+(20) AdaptiveSparkPlan
+Output [18]: [customer_id#802L, page_id#803L, event_id#799L, event_ts#800, session_id#801L, event_type#804, device#806, country#807, revenue#808, utm_source#855, utm_medium#856, campaign#857, dt#810, page_type#824, funnel_step#825, segment#830, loyalty_tier#831, home_country#832]
+Arguments: isFinalPlan=false
+
+(21) OverwriteByExpression
+Input [18]: [customer_id#802L, page_id#803L, event_id#799L, event_ts#800, session_id#801L, event_type#804, device#806, country#807, revenue#808, utm_source#855, utm_medium#856, campaign#857, dt#810, page_type#824, funnel_step#825, segment#830, loyalty_tier#831, home_country#832]
+Arguments: org.apache.spark.sql.execution.datasources.v2.DataSourceV2Strategy$$Lambda$3822/0x00007f1da10b3138@70c7a78f, org.apache.spark.sql.execution.datasources.noop.NoopWrite$@b6320c1
+
+
+
+== F round 0, execution 11: initial plan
+== Physical Plan ==
+OverwriteByExpression (21)
++- AdaptiveSparkPlan (20)
+   +- Project (19)
+      +- SortMergeJoin Inner (18)
+         :- Sort (12)
+         :  +- Exchange (11)
+         :     +- Project (10)
+         :        +- BroadcastHashJoin Inner BuildRight (9)
+         :           :- Project (5)
+         :           :  +- ArrowEvalPython (4)
+         :           :     +- Project (3)
+         :           :        +- Filter (2)
+         :           :           +- Scan parquet  (1)
+         :           +- BroadcastExchange (8)
+         :              +- Filter (7)
+         :                 +- Scan parquet  (6)
+         +- Sort (17)
+            +- Exchange (16)
+               +- Project (15)
+                  +- Filter (14)
+                     +- Scan parquet  (13)
+
+
+(1) Scan parquet 
+Output [12]: [event_id#935L, event_ts#936, session_id#937L, customer_id#938L, page_id#939L, event_type#940, page_url#941, device#942, country#943, revenue#944, is_bot#945, dt#946]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/events/dt=2026-12-08]
+PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+
+(2) Filter
+Input [12]: [event_id#935L, event_ts#936, session_id#937L, customer_id#938L, page_id#939L, event_type#940, page_url#941, device#942, country#943, revenue#944, is_bot#945, dt#946]
+Condition : (((isnotnull(is_bot#945) AND NOT is_bot#945) AND isnotnull(page_id#939L)) AND isnotnull(customer_id#938L))
+
+(3) Project
+Output [11]: [event_id#935L, event_ts#936, session_id#937L, customer_id#938L, page_id#939L, event_type#940, page_url#941, device#942, country#943, revenue#944, dt#946]
+Input [12]: [event_id#935L, event_ts#936, session_id#937L, customer_id#938L, page_id#939L, event_type#940, page_url#941, device#942, country#943, revenue#944, is_bot#945, dt#946]
+
+(4) ArrowEvalPython
+Input [11]: [event_id#935L, event_ts#936, session_id#937L, customer_id#938L, page_id#939L, event_type#940, page_url#941, device#942, country#943, revenue#944, dt#946]
+Arguments: [utm_vec(page_url#941)#976, utm_vec(page_url#941)#978, utm_vec(page_url#941)#980], [pythonUDF0#1055, pythonUDF1#1056, pythonUDF2#1057], 200
+
+(5) Project
+Output [13]: [event_id#935L, event_ts#936, session_id#937L, customer_id#938L, page_id#939L, event_type#940, device#942, country#943, revenue#944, pythonUDF0#1055 AS utm_source#977, pythonUDF1#1056 AS utm_medium#979, pythonUDF2#1057 AS campaign#981, dt#946]
+Input [14]: [event_id#935L, event_ts#936, session_id#937L, customer_id#938L, page_id#939L, event_type#940, page_url#941, device#942, country#943, revenue#944, dt#946, pythonUDF0#1055, pythonUDF1#1056, pythonUDF2#1057]
+
+(6) Scan parquet 
+Output [3]: [page_id#959L, page_type#960, funnel_step#961]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/pages]
+PushedFilters: [IsNotNull(page_id)]
+ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+
+(7) Filter
+Input [3]: [page_id#959L, page_type#960, funnel_step#961]
+Condition : isnotnull(page_id#959L)
+
+(8) BroadcastExchange
+Input [3]: [page_id#959L, page_type#960, funnel_step#961]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=1947]
+
+(9) BroadcastHashJoin
+Left keys [1]: [page_id#939L]
+Right keys [1]: [page_id#959L]
+Join type: Inner
+Join condition: None
+
+(10) Project
+Output [15]: [page_id#939L, event_id#935L, event_ts#936, session_id#937L, customer_id#938L, event_type#940, device#942, country#943, revenue#944, utm_source#977, utm_medium#979, campaign#981, dt#946, page_type#960, funnel_step#961]
+Input [16]: [event_id#935L, event_ts#936, session_id#937L, customer_id#938L, page_id#939L, event_type#940, device#942, country#943, revenue#944, utm_source#977, utm_medium#979, campaign#981, dt#946, page_id#959L, page_type#960, funnel_step#961]
+
+(11) Exchange
+Input [15]: [page_id#939L, event_id#935L, event_ts#936, session_id#937L, customer_id#938L, event_type#940, device#942, country#943, revenue#944, utm_source#977, utm_medium#979, campaign#981, dt#946, page_type#960, funnel_step#961]
+Arguments: hashpartitioning(customer_id#938L, 24), ENSURE_REQUIREMENTS, [plan_id=1952]
+
+(12) Sort
+Input [15]: [page_id#939L, event_id#935L, event_ts#936, session_id#937L, customer_id#938L, event_type#940, device#942, country#943, revenue#944, utm_source#977, utm_medium#979, campaign#981, dt#946, page_type#960, funnel_step#961]
+Arguments: [customer_id#938L ASC NULLS FIRST], false, 0
+
+(13) Scan parquet 
+Output [5]: [customer_id#965L, segment#966, loyalty_tier#967, home_country#968, is_deleted#969]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/customers]
+PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+
+(14) Filter
+Input [5]: [customer_id#965L, segment#966, loyalty_tier#967, home_country#968, is_deleted#969]
+Condition : ((isnotnull(is_deleted#969) AND NOT is_deleted#969) AND isnotnull(customer_id#965L))
+
+(15) Project
+Output [4]: [customer_id#965L, segment#966, loyalty_tier#967, home_country#968]
+Input [5]: [customer_id#965L, segment#966, loyalty_tier#967, home_country#968, is_deleted#969]
+
+(16) Exchange
+Input [4]: [customer_id#965L, segment#966, loyalty_tier#967, home_country#968]
+Arguments: hashpartitioning(customer_id#965L, 24), ENSURE_REQUIREMENTS, [plan_id=1953]
+
+(17) Sort
+Input [4]: [customer_id#965L, segment#966, loyalty_tier#967, home_country#968]
+Arguments: [customer_id#965L ASC NULLS FIRST], false, 0
+
+(18) SortMergeJoin
+Left keys [1]: [customer_id#938L]
+Right keys [1]: [customer_id#965L]
+Join type: Inner
+Join condition: None
+
+(19) Project
+Output [18]: [customer_id#938L, page_id#939L, event_id#935L, event_ts#936, session_id#937L, event_type#940, device#942, country#943, revenue#944, utm_source#977, utm_medium#979, campaign#981, dt#946, page_type#960, funnel_step#961, segment#966, loyalty_tier#967, home_country#968]
+Input [19]: [page_id#939L, event_id#935L, event_ts#936, session_id#937L, customer_id#938L, event_type#940, device#942, country#943, revenue#944, utm_source#977, utm_medium#979, campaign#981, dt#946, page_type#960, funnel_step#961, customer_id#965L, segment#966, loyalty_tier#967, home_country#968]
+
+(20) AdaptiveSparkPlan
+Output [18]: [customer_id#938L, page_id#939L, event_id#935L, event_ts#936, session_id#937L, event_type#940, device#942, country#943, revenue#944, utm_source#977, utm_medium#979, campaign#981, dt#946, page_type#960, funnel_step#961, segment#966, loyalty_tier#967, home_country#968]
+Arguments: isFinalPlan=false
+
+(21) OverwriteByExpression
+Input [18]: [customer_id#938L, page_id#939L, event_id#935L, event_ts#936, session_id#937L, event_type#940, device#942, country#943, revenue#944, utm_source#977, utm_medium#979, campaign#981, dt#946, page_type#960, funnel_step#961, segment#966, loyalty_tier#967, home_country#968]
+Arguments: org.apache.spark.sql.execution.datasources.v2.DataSourceV2Strategy$$Lambda$3822/0x00007f1da10b3138@46070e2f, org.apache.spark.sql.execution.datasources.noop.NoopWrite$@b6320c1
+
+
+
+== G round 0, execution 12: initial plan
+== Physical Plan ==
+OverwriteByExpression (19)
++- AdaptiveSparkPlan (18)
+   +- Project (17)
+      +- SortMergeJoin Inner (16)
+         :- Sort (10)
+         :  +- Exchange (9)
+         :     +- Project (8)
+         :        +- BroadcastHashJoin Inner BuildRight (7)
+         :           :- Project (3)
+         :           :  +- Filter (2)
+         :           :     +- Scan parquet  (1)
+         :           +- BroadcastExchange (6)
+         :              +- Filter (5)
+         :                 +- Scan parquet  (4)
+         +- Sort (15)
+            +- Exchange (14)
+               +- Project (13)
+                  +- Filter (12)
+                     +- Scan parquet  (11)
+
+
+(1) Scan parquet 
+Output [12]: [event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, page_id#1062L, event_type#1063, page_url#1064, device#1065, country#1066, revenue#1067, is_bot#1068, dt#1069]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/events/dt=2026-12-08]
+PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+
+(2) Filter
+Input [12]: [event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, page_id#1062L, event_type#1063, page_url#1064, device#1065, country#1066, revenue#1067, is_bot#1068, dt#1069]
+Condition : (((isnotnull(is_bot#1068) AND NOT is_bot#1068) AND isnotnull(page_id#1062L)) AND isnotnull(customer_id#1061L))
+
+(3) Project
+Output [13]: [event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, page_id#1062L, event_type#1063, device#1065, country#1066, revenue#1067, lower(staticinvoke(class org.apache.spark.sql.catalyst.expressions.UrlCodec$, StringType, decode, parse_url(page_url#1064, QUERY, utm_source, false), UTF-8, StringType, StringType, true, true, true)) AS utm_source#1099, lower(staticinvoke(class org.apache.spark.sql.catalyst.expressions.UrlCodec$, StringType, decode, parse_url(page_url#1064, QUERY, utm_medium, false), UTF-8, StringType, StringType, true, true, true)) AS utm_medium#1100, lower(staticinvoke(class org.apache.spark.sql.catalyst.expressions.UrlCodec$, StringType, decode, parse_url(page_url#1064, QUERY, utm_campaign, false), UTF-8, StringType, StringType, true, true, true)) AS campaign#1101, dt#1069]
+Input [12]: [event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, page_id#1062L, event_type#1063, page_url#1064, device#1065, country#1066, revenue#1067, is_bot#1068, dt#1069]
+
+(4) Scan parquet 
+Output [3]: [page_id#1082L, page_type#1083, funnel_step#1084]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/pages]
+PushedFilters: [IsNotNull(page_id)]
+ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+
+(5) Filter
+Input [3]: [page_id#1082L, page_type#1083, funnel_step#1084]
+Condition : isnotnull(page_id#1082L)
+
+(6) BroadcastExchange
+Input [3]: [page_id#1082L, page_type#1083, funnel_step#1084]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=2203]
+
+(7) BroadcastHashJoin
+Left keys [1]: [page_id#1062L]
+Right keys [1]: [page_id#1082L]
+Join type: Inner
+Join condition: None
+
+(8) Project
+Output [15]: [page_id#1062L, event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, event_type#1063, device#1065, country#1066, revenue#1067, utm_source#1099, utm_medium#1100, campaign#1101, dt#1069, page_type#1083, funnel_step#1084]
+Input [16]: [event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, page_id#1062L, event_type#1063, device#1065, country#1066, revenue#1067, utm_source#1099, utm_medium#1100, campaign#1101, dt#1069, page_id#1082L, page_type#1083, funnel_step#1084]
+
+(9) Exchange
+Input [15]: [page_id#1062L, event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, event_type#1063, device#1065, country#1066, revenue#1067, utm_source#1099, utm_medium#1100, campaign#1101, dt#1069, page_type#1083, funnel_step#1084]
+Arguments: hashpartitioning(customer_id#1061L, 24), ENSURE_REQUIREMENTS, [plan_id=2208]
+
+(10) Sort
+Input [15]: [page_id#1062L, event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, event_type#1063, device#1065, country#1066, revenue#1067, utm_source#1099, utm_medium#1100, campaign#1101, dt#1069, page_type#1083, funnel_step#1084]
+Arguments: [customer_id#1061L ASC NULLS FIRST], false, 0
+
+(11) Scan parquet 
+Output [5]: [customer_id#1088L, segment#1089, loyalty_tier#1090, home_country#1091, is_deleted#1092]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/customers]
+PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+
+(12) Filter
+Input [5]: [customer_id#1088L, segment#1089, loyalty_tier#1090, home_country#1091, is_deleted#1092]
+Condition : ((isnotnull(is_deleted#1092) AND NOT is_deleted#1092) AND isnotnull(customer_id#1088L))
+
+(13) Project
+Output [4]: [customer_id#1088L, segment#1089, loyalty_tier#1090, home_country#1091]
+Input [5]: [customer_id#1088L, segment#1089, loyalty_tier#1090, home_country#1091, is_deleted#1092]
+
+(14) Exchange
+Input [4]: [customer_id#1088L, segment#1089, loyalty_tier#1090, home_country#1091]
+Arguments: hashpartitioning(customer_id#1088L, 24), ENSURE_REQUIREMENTS, [plan_id=2209]
+
+(15) Sort
+Input [4]: [customer_id#1088L, segment#1089, loyalty_tier#1090, home_country#1091]
+Arguments: [customer_id#1088L ASC NULLS FIRST], false, 0
+
+(16) SortMergeJoin
+Left keys [1]: [customer_id#1061L]
+Right keys [1]: [customer_id#1088L]
+Join type: Inner
+Join condition: None
+
+(17) Project
+Output [18]: [customer_id#1061L, page_id#1062L, event_id#1058L, event_ts#1059, session_id#1060L, event_type#1063, device#1065, country#1066, revenue#1067, utm_source#1099, utm_medium#1100, campaign#1101, dt#1069, page_type#1083, funnel_step#1084, segment#1089, loyalty_tier#1090, home_country#1091]
+Input [19]: [page_id#1062L, event_id#1058L, event_ts#1059, session_id#1060L, customer_id#1061L, event_type#1063, device#1065, country#1066, revenue#1067, utm_source#1099, utm_medium#1100, campaign#1101, dt#1069, page_type#1083, funnel_step#1084, customer_id#1088L, segment#1089, loyalty_tier#1090, home_country#1091]
+
+(18) AdaptiveSparkPlan
+Output [18]: [customer_id#1061L, page_id#1062L, event_id#1058L, event_ts#1059, session_id#1060L, event_type#1063, device#1065, country#1066, revenue#1067, utm_source#1099, utm_medium#1100, campaign#1101, dt#1069, page_type#1083, funnel_step#1084, segment#1089, loyalty_tier#1090, home_country#1091]
+Arguments: isFinalPlan=false
+
+(19) OverwriteByExpression
+Input [18]: [customer_id#1061L, page_id#1062L, event_id#1058L, event_ts#1059, session_id#1060L, event_type#1063, device#1065, country#1066, revenue#1067, utm_source#1099, utm_medium#1100, campaign#1101, dt#1069, page_type#1083, funnel_step#1084, segment#1089, loyalty_tier#1090, home_country#1091]
+Arguments: org.apache.spark.sql.execution.datasources.v2.DataSourceV2Strategy$$Lambda$3822/0x00007f1da10b3138@2c296b5b, org.apache.spark.sql.execution.datasources.noop.NoopWrite$@b6320c1
+
+
+
+== H3 round 0, execution 15: initial plan
+== Physical Plan ==
+OverwriteByExpression (21)
++- AdaptiveSparkPlan (20)
+   +- Project (19)
+      +- SortMergeJoin Inner (18)
+         :- Sort (12)
+         :  +- Exchange (11)
+         :     +- Project (10)
+         :        +- BroadcastHashJoin Inner BuildRight (9)
+         :           :- Project (5)
+         :           :  +- BatchEvalPython (4)
+         :           :     +- Project (3)
+         :           :        +- Filter (2)
+         :           :           +- Scan parquet  (1)
+         :           +- BroadcastExchange (8)
+         :              +- Filter (7)
+         :                 +- Scan parquet  (6)
+         +- Sort (17)
+            +- Exchange (16)
+               +- Project (15)
+                  +- Filter (14)
+                     +- Scan parquet  (13)
+
+
+(1) Scan parquet 
+Output [12]: [event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, page_id#1401L, event_type#1402, page_url#1403, device#1404, country#1405, revenue#1406, is_bot#1407, dt#1408]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/events/dt=2026-12-08]
+PushedFilters: [IsNotNull(is_bot), Not(EqualTo(is_bot,true)), IsNotNull(page_id), IsNotNull(customer_id)]
+ReadSchema: struct<event_id:bigint,event_ts:timestamp,session_id:bigint,customer_id:bigint,page_id:bigint,event_type:string,page_url:string,device:string,country:string,revenue:double,is_bot:boolean>
+
+(2) Filter
+Input [12]: [event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, page_id#1401L, event_type#1402, page_url#1403, device#1404, country#1405, revenue#1406, is_bot#1407, dt#1408]
+Condition : (((isnotnull(is_bot#1407) AND NOT is_bot#1407) AND isnotnull(page_id#1401L)) AND isnotnull(customer_id#1400L))
+
+(3) Project
+Output [11]: [event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, page_id#1401L, event_type#1402, page_url#1403, device#1404, country#1405, revenue#1406, dt#1408]
+Input [12]: [event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, page_id#1401L, event_type#1402, page_url#1403, device#1404, country#1405, revenue#1406, is_bot#1407, dt#1408]
+
+(4) BatchEvalPython
+Input [11]: [event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, page_id#1401L, event_type#1402, page_url#1403, device#1404, country#1405, revenue#1406, dt#1408]
+Arguments: [<lambda>(page_url#1403, utm_source, utm_medium)#1440], [pythonUDF0#1507]
+
+(5) Project
+Output [11]: [event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, page_id#1401L, event_type#1402, device#1404, country#1405, revenue#1406, pythonUDF0#1507 AS x#1441, dt#1408]
+Input [12]: [event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, page_id#1401L, event_type#1402, page_url#1403, device#1404, country#1405, revenue#1406, dt#1408, pythonUDF0#1507]
+
+(6) Scan parquet 
+Output [3]: [page_id#1421L, page_type#1422, funnel_step#1423]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/pages]
+PushedFilters: [IsNotNull(page_id)]
+ReadSchema: struct<page_id:bigint,page_type:string,funnel_step:int>
+
+(7) Filter
+Input [3]: [page_id#1421L, page_type#1422, funnel_step#1423]
+Condition : isnotnull(page_id#1421L)
+
+(8) BroadcastExchange
+Input [3]: [page_id#1421L, page_type#1422, funnel_step#1423]
+Arguments: HashedRelationBroadcastMode(List(input[0, bigint, false]),false), [plan_id=2977]
+
+(9) BroadcastHashJoin
+Left keys [1]: [page_id#1401L]
+Right keys [1]: [page_id#1421L]
+Join type: Inner
+Join condition: None
+
+(10) Project
+Output [13]: [page_id#1401L, event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, event_type#1402, device#1404, country#1405, revenue#1406, x#1441, dt#1408, page_type#1422, funnel_step#1423]
+Input [14]: [event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, page_id#1401L, event_type#1402, device#1404, country#1405, revenue#1406, x#1441, dt#1408, page_id#1421L, page_type#1422, funnel_step#1423]
+
+(11) Exchange
+Input [13]: [page_id#1401L, event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, event_type#1402, device#1404, country#1405, revenue#1406, x#1441, dt#1408, page_type#1422, funnel_step#1423]
+Arguments: hashpartitioning(customer_id#1400L, 24), ENSURE_REQUIREMENTS, [plan_id=2982]
+
+(12) Sort
+Input [13]: [page_id#1401L, event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, event_type#1402, device#1404, country#1405, revenue#1406, x#1441, dt#1408, page_type#1422, funnel_step#1423]
+Arguments: [customer_id#1400L ASC NULLS FIRST], false, 0
+
+(13) Scan parquet 
+Output [5]: [customer_id#1427L, segment#1428, loyalty_tier#1429, home_country#1430, is_deleted#1431]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/python_udf/in/customers]
+PushedFilters: [IsNotNull(is_deleted), Not(EqualTo(is_deleted,true)), IsNotNull(customer_id)]
+ReadSchema: struct<customer_id:bigint,segment:string,loyalty_tier:string,home_country:string,is_deleted:boolean>
+
+(14) Filter
+Input [5]: [customer_id#1427L, segment#1428, loyalty_tier#1429, home_country#1430, is_deleted#1431]
+Condition : ((isnotnull(is_deleted#1431) AND NOT is_deleted#1431) AND isnotnull(customer_id#1427L))
+
+(15) Project
+Output [4]: [customer_id#1427L, segment#1428, loyalty_tier#1429, home_country#1430]
+Input [5]: [customer_id#1427L, segment#1428, loyalty_tier#1429, home_country#1430, is_deleted#1431]
+
+(16) Exchange
+Input [4]: [customer_id#1427L, segment#1428, loyalty_tier#1429, home_country#1430]
+Arguments: hashpartitioning(customer_id#1427L, 24), ENSURE_REQUIREMENTS, [plan_id=2983]
+
+(17) Sort
+Input [4]: [customer_id#1427L, segment#1428, loyalty_tier#1429, home_country#1430]
+Arguments: [customer_id#1427L ASC NULLS FIRST], false, 0
+
+(18) SortMergeJoin
+Left keys [1]: [customer_id#1400L]
+Right keys [1]: [customer_id#1427L]
+Join type: Inner
+Join condition: None
+
+(19) Project
+Output [16]: [customer_id#1400L, page_id#1401L, event_id#1397L, event_ts#1398, session_id#1399L, event_type#1402, device#1404, country#1405, revenue#1406, x#1441, dt#1408, page_type#1422, funnel_step#1423, segment#1428, loyalty_tier#1429, home_country#1430]
+Input [17]: [page_id#1401L, event_id#1397L, event_ts#1398, session_id#1399L, customer_id#1400L, event_type#1402, device#1404, country#1405, revenue#1406, x#1441, dt#1408, page_type#1422, funnel_step#1423, customer_id#1427L, segment#1428, loyalty_tier#1429, home_country#1430]
+
+(20) AdaptiveSparkPlan
+Output [16]: [customer_id#1400L, page_id#1401L, event_id#1397L, event_ts#1398, session_id#1399L, event_type#1402, device#1404, country#1405, revenue#1406, x#1441, dt#1408, page_type#1422, funnel_step#1423, segment#1428, loyalty_tier#1429, home_country#1430]
+Arguments: isFinalPlan=false
+
+(21) OverwriteByExpression
+Input [16]: [customer_id#1400L, page_id#1401L, event_id#1397L, event_ts#1398, session_id#1399L, event_type#1402, device#1404, country#1405, revenue#1406, x#1441, dt#1408, page_type#1422, funnel_step#1423, segment#1428, loyalty_tier#1429, home_country#1430]
+Arguments: org.apache.spark.sql.execution.datasources.v2.DataSourceV2Strategy$$Lambda$3822/0x00007f1da10b3138@510705a1, org.apache.spark.sql.execution.datasources.noop.NoopWrite$@b6320c1
+
+
+
+Plans of C and D round 0 equal B's (ids aside): True True
+Values of B and G (check: 20,000 URLs (4,066 with utm parameters), 20,000 agree)
+
+Executor log (Python runners, Arrow), first 60 lines:
+  26/12/05 16:40:09 INFO PythonUDFRunner: Times: total = 4438, boot = 399, init = 169, finish = 3870
+  26/12/05 16:40:10 INFO PythonAccumulatorV2: Connected to AccumulatorServer at host: 127.0.0.1 port: 57885
+  26/12/05 16:40:10 INFO PythonUDFRunner: Times: total = 4538, boot = 402, init = 259, finish = 3877
+  26/12/05 16:40:10 INFO PythonUDFRunner: Times: total = 4707, boot = 407, init = 293, finish = 4007
+  26/12/05 16:40:10 INFO PythonUDFRunner: Times: total = 4709, boot = 406, init = 275, finish = 4028
+  26/12/05 16:40:13 INFO PythonUDFRunner: Times: total = 3751, boot = -33, init = 157, finish = 3627
+  26/12/05 16:40:13 INFO PythonUDFRunner: Times: total = 3464, boot = -65, init = 203, finish = 3326
+  26/12/05 16:40:13 INFO PythonUDFRunner: Times: total = 3546, boot = -68, init = 190, finish = 3424
+  26/12/05 16:40:13 INFO PythonUDFRunner: Times: total = 3710, boot = -50, init = 173, finish = 3587
+  26/12/05 16:40:17 INFO PythonUDFRunner: Times: total = 3486, boot = -43, init = 190, finish = 3339
+  26/12/05 16:40:17 INFO PythonUDFRunner: Times: total = 3465, boot = -13, init = 117, finish = 3361
+  26/12/05 16:40:17 INFO PythonUDFRunner: Times: total = 3557, boot = -24, init = 132, finish = 3449
+  26/12/05 16:40:17 INFO PythonUDFRunner: Times: total = 3460, boot = -27, init = 109, finish = 3378
+  26/12/05 16:40:20 INFO PythonUDFRunner: Times: total = 3450, boot = -28, init = 140, finish = 3338
+  26/12/05 16:40:20 INFO PythonUDFRunner: Times: total = 3528, boot = -20, init = 97, finish = 3451
+  26/12/05 16:40:20 INFO PythonUDFRunner: Times: total = 3473, boot = -27, init = 126, finish = 3374
+  26/12/05 16:40:21 INFO PythonUDFRunner: Times: total = 3586, boot = -39, init = 112, finish = 3513
+  26/12/05 16:40:27 INFO PythonUDFRunner: Times: total = 3491, boot = -3078, init = 3152, finish = 3417
+  26/12/05 16:40:27 INFO PythonUDFRunner: Times: total = 3620, boot = -2923, init = 3001, finish = 3542
+  26/12/05 16:40:27 INFO PythonUDFRunner: Times: total = 3742, boot = -3101, init = 3229, finish = 3614
+  26/12/05 16:40:27 INFO PythonUDFRunner: Times: total = 3755, boot = -3035, init = 3179, finish = 3611
+  26/12/05 16:40:31 INFO PythonUDFRunner: Times: total = 3512, boot = -30, init = 135, finish = 3407
+  26/12/05 16:40:31 INFO PythonUDFRunner: Times: total = 3842, boot = -27, init = 101, finish = 3768
+  26/12/05 16:40:31 INFO PythonUDFRunner: Times: total = 3747, boot = -23, init = 106, finish = 3664
+  26/12/05 16:40:31 INFO PythonUDFRunner: Times: total = 3713, boot = -22, init = 123, finish = 3612
+  26/12/05 16:40:34 INFO PythonUDFRunner: Times: total = 3576, boot = -23, init = 73, finish = 3526
+  26/12/05 16:40:34 INFO PythonUDFRunner: Times: total = 3553, boot = -21, init = 107, finish = 3467
+  26/12/05 16:40:34 INFO PythonUDFRunner: Times: total = 3587, boot = -55, init = 162, finish = 3480
+  26/12/05 16:40:35 INFO PythonUDFRunner: Times: total = 3703, boot = -62, init = 111, finish = 3654
+  26/12/05 16:40:38 INFO PythonUDFRunner: Times: total = 3532, boot = -10, init = 97, finish = 3445
+  26/12/05 16:40:38 INFO PythonUDFRunner: Times: total = 3611, boot = -28, init = 127, finish = 3512
+  26/12/05 16:40:38 INFO PythonUDFRunner: Times: total = 3573, boot = -17, init = 118, finish = 3472
+  26/12/05 16:40:38 INFO PythonUDFRunner: Times: total = 3968, boot = -16, init = 117, finish = 3867
+  26/12/05 16:40:43 INFO PythonUDFRunner: Times: total = 3537, boot = -1789, init = 1907, finish = 3419
+  26/12/05 16:40:44 INFO PythonUDFRunner: Times: total = 3597, boot = -1484, init = 1595, finish = 3486
+  26/12/05 16:40:44 INFO PythonUDFRunner: Times: total = 3626, boot = -1510, init = 1606, finish = 3530
+  26/12/05 16:40:44 INFO PythonUDFRunner: Times: total = 4071, boot = -1854, init = 1934, finish = 3991
+  26/12/05 16:40:47 INFO PythonUDFRunner: Times: total = 3616, boot = -52, init = 183, finish = 3485
+  26/12/05 16:40:48 INFO PythonUDFRunner: Times: total = 4014, boot = -11, init = 77, finish = 3948
+  26/12/05 16:40:48 INFO PythonUDFRunner: Times: total = 3961, boot = -50, init = 145, finish = 3866
+  26/12/05 16:40:48 INFO PythonUDFRunner: Times: total = 3547, boot = -14, init = 102, finish = 3459
+  26/12/05 16:40:51 INFO PythonUDFRunner: Times: total = 3542, boot = -12, init = 65, finish = 3489
+  26/12/05 16:40:51 INFO PythonUDFRunner: Times: total = 3589, boot = -19, init = 100, finish = 3508
+  26/12/05 16:40:51 INFO PythonUDFRunner: Times: total = 3576, boot = -8, init = 104, finish = 3480
+  26/12/05 16:40:51 INFO PythonUDFRunner: Times: total = 3772, boot = -81, init = 189, finish = 3664
+  26/12/05 16:40:54 INFO PythonUDFRunner: Times: total = 3544, boot = -15, init = 92, finish = 3467
+  26/12/05 16:40:55 INFO PythonUDFRunner: Times: total = 3431, boot = -23, init = 96, finish = 3358
+  26/12/05 16:40:55 INFO PythonUDFRunner: Times: total = 3632, boot = -34, init = 190, finish = 3476
+  26/12/05 16:40:55 INFO PythonUDFRunner: Times: total = 3805, boot = -32, init = 118, finish = 3719
+  26/12/05 16:40:57 INFO BaseAllocator: Debug mode disabled.
+  26/12/05 16:40:57 INFO DefaultAllocationManagerOption: allocation manager type not specified, using netty as the default type
+  26/12/05 16:40:57 INFO CheckAllocator: Using DefaultAllocationManager at memory-netty-12.0.1.jar!/org/apache/arrow/memory/DefaultAllocationManagerFactory.class
+  26/12/05 16:41:02 INFO ArrowPythonRunner: Times: total = 4844, boot = -2057, init = 2623, finish = 4278
+  26/12/05 16:41:02 INFO ArrowPythonRunner: Times: total = 5144, boot = -2201, init = 2800, finish = 4545
+  26/12/05 16:41:02 INFO ArrowPythonRunner: Times: total = 5137, boot = -1559, init = 2062, finish = 4634
+  26/12/05 16:41:03 INFO ArrowPythonRunner: Times: total = 5636, boot = -2483, init = 3015, finish = 5104
+  26/12/05 16:41:07 INFO ArrowPythonRunner: Times: total = 4388, boot = -40, init = 139, finish = 4289
+  26/12/05 16:41:07 INFO ArrowPythonRunner: Times: total = 4749, boot = -38, init = 213, finish = 4574
+  26/12/05 16:41:07 INFO ArrowPythonRunner: Times: total = 5401, boot = -8, init = 199, finish = 5210
+  26/12/05 16:41:08 INFO ArrowPythonRunner: Times: total = 5180, boot = -7, init = 59, finish = 5128
+
+Executor log line kinds:
+    177 PythonUDFRunner: Times: total = N, boot = -N, init = N, finish = N
+     52 ArrowPythonRunner: Times: total = N, boot = -N, init = N, finish = N
+     47 PythonUDFRunner: Times: total = N, boot = N, init = N, finish = N
+     12 ArrowPythonRunner: Times: total = N, boot = N, init = N, finish = N
+      1 PythonAccumulatorVN: Connected to AccumulatorServer at host: N.N.N.N port: N
+      1 BaseAllocator: Debug mode disabled.
+      1 DefaultAllocationManagerOption: allocation manager type not specified, using netty as the default type
+      1 CheckAllocator: Using DefaultAllocationManager at memory-netty-N.N.N.jar!/org/apache/arrow/memory/DefaultAlloc

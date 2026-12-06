@@ -36,10 +36,13 @@ from .nodes import (
     BroadcastHashJoin,
     ColumnarToRow,
     DataWritingCommand,
+    EvalPython,
     FileSourceScan,
     Filter,
     HashAggregate,
     InMemoryTableScan,
+    InputAdapter,
+    Project,
     QueryStage,
     ShuffleExchange,
     Sort,
@@ -71,7 +74,7 @@ def task_updates(stage_root: SparkPlan, res: TaskResult) -> list[tuple[int, int]
         if hit is None:
             return 0.0
         i, t = hit
-        return (t.cpu_ns + t.spill_cpu_ns) / 1e6 * scale + t.spill_ms
+        return (t.cpu_ns + t.spill_cpu_ns) / 1e6 * scale + t.spill_ms + t.py_ms
 
     def read_ms(n: SparkPlan) -> float:
         s = srcs.get(id(n))
@@ -93,7 +96,10 @@ def task_updates(stage_root: SparkPlan, res: TaskResult) -> list[tuple[int, int]
         hit = trace.get(id(n))
         return hit[1].rows_out if hit else 0
 
-    def visit(n: SparkPlan, parent: SparkPlan | None) -> None:
+    def visit(n: SparkPlan, parent: SparkPlan | None, feed: tuple | None = None) -> None:
+        """`feed`: how a codegen stage below this point is consumed when that isn't by a blocking operator:
+        ("stream", d) through a row operator that isn't code-generated (it is exhausted when the stage above is,
+        d), ("python", times) by a Python node's writer thread."""
         if isinstance(n, FileSourceScan):
             s = srcs[id(n)]
             put(n, "numOutputRows", s.rows)
@@ -128,11 +134,37 @@ def task_updates(stage_root: SparkPlan, res: TaskResult) -> list[tuple[int, int]
             visit(n.plan, n)
             return
         elif isinstance(n, WholeStageCodegen):
-            d = elapsed(n.children[0])
-            # the sink pulls rows through the pipeline (a cache build stage's root: the cached batch builder)
-            if parent is None or isinstance(parent, (ShuffleExchange, WriteFiles, BroadcastExchange)):
-                d += res.sink_cpu_ns / 1e6 * scale
+            if feed is not None and feed[0] == "python":
+                d = _python_writer_ms(feed[1])
+            elif feed is not None:
+                d = feed[1]
+            else:
+                d = elapsed(n.children[0])
+                # the sink pulls rows through the pipeline (a cache build stage's root: the cached batch builder)
+                if parent is None or isinstance(parent, (ShuffleExchange, WriteFiles, BroadcastExchange)):
+                    d += res.sink_cpu_ns / 1e6 * scale
+                if res.python is not None and _python_input(n) is not None:
+                    d += res.python.init_ms  # its iterator exists once the worker does; it waits for the first results
             put(n, "pipelineTime", d, always=True)
+            for c in n.children:
+                visit(c, n, ("stream", d))
+            return
+        elif isinstance(n, EvalPython):
+            i, t = trace[id(n)]
+            cost = t.py_cost
+            sent, returned = cost.sent(t.rows_in), cost.returned(t.rows_in)
+            if sent or not cost.arrow:
+                put(n, "pythonDataSent", sent, always=True)
+            if returned:
+                put(n, "pythonDataReceived", returned, always=True)
+            put(n, "pythonNumRowsReceived", t.rows_out)
+            for c in n.children:
+                visit(c, n, ("python", res.python))
+            return
+        elif isinstance(n, Project) and not n.codegen:
+            for c in n.children:
+                visit(c, n, feed)
+            return
         elif isinstance(n, ShuffleExchange) and res.sink_rows:
             w = m.shuffle_write
             put(n, "dataSize", res.sink_rows * res.sink_row_bytes, always=True)
@@ -146,11 +178,39 @@ def task_updates(stage_root: SparkPlan, res: TaskResult) -> list[tuple[int, int]
             if not stage.broadcast:
                 _read_metrics(stage.plan, srcs.get(id(stage.plan)), put)
             return
+        # a code-generated row operator or an InputAdapter passes the way its stage is consumed on (only up to the
+        # next codegen stage: the WholeStageCodegen above starts a new "stream" feed)
+        stream = feed if isinstance(n, (InputAdapter, Project, Filter, ColumnarToRow)) else None
         for c in n.children:
-            visit(c, n)
+            visit(c, n, stream)
 
     visit(stage_root, None)
     return out
+
+
+def _python_input(wsc: WholeStageCodegen) -> EvalPython | None:
+    """The Python node a codegen stage reads (through its InputAdapter), if any."""
+    stack = list(wsc.children)
+    while stack:
+        n = stack.pop()
+        if isinstance(n, InputAdapter):
+            if isinstance(n.children[0], EvalPython):
+                return n.children[0]
+            continue
+        if isinstance(n, WholeStageCodegen):
+            continue
+        stack.extend(n.children)
+    return None
+
+
+def _python_writer_ms(py) -> float:
+    """The duration the codegen stage below a Python node reports: from its creation (before the worker exists)
+    until the writer thread has sent its last row, which is when the worker still has the socket buffers' rows to
+    go; counted twice when it had rows (the batching iterator's two final `hasNext`), once for an empty task."""
+    if py.rows <= 0:
+        return py.boot_ms + py.init_ms + py.upstream_ms
+    ahead = min(1.0, py.buffered_rows / py.rows)
+    return 2 * (py.boot_ms + py.init_ms + max(py.upstream_ms, py.pipeline_ms * (1.0 - ahead)))
 
 
 def _scan_below(n: SparkPlan) -> FileSourceScan:

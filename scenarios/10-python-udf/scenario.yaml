@@ -1,0 +1,60 @@
+# Scenario 10: release 2.8 computes five UTM columns with a row-at-a-time Python UDF.
+# BI-3188 asked for every UTM parameter of the landing URL, URL-decoded (the campaign regexp kept %20 and missed the
+# other four). The developer wrote one small Python function over urllib and applied it five times. Spark can't run
+# Python inside the JVM: ExtractPythonUDFs moves the UDFs into a BatchEvalPython, and every row of the day's 4.1
+# billion events is pickled, sent to a Python worker per task, parsed five times in CPython and pickled back.
+# The scan stage's run time almost quadruples while its Executor CPU Time doesn't move (the worker's time and the
+# writer thread's scan aren't the task thread's CPU).
+# Checked on real Spark 3.5.9 (reference/local/python_udf.txt): the plan (BatchEvalPython between two Projects, the
+# codegen stage split around it, its three metrics), the cost per row of each kind of UDF (row, useArrow, pandas),
+# the native parse_url / url_decode fix giving the same values, and the Python worker's Times line.
+# Schema: src/sparksim/scenario/schema.py. Generate: uv run sparksim generate 10-python-udf
+id: 10-python-udf
+title: "Five little columns"
+difficulty: medium
+topics: [Python UDF, BatchEvalPython, Executor CPU Time vs run time, SQL metrics, WholeStageCodegen duration,
+         executor logs, Arrow, Catalyst built-in functions]
+summary: >-
+  The night after release 2.8 the clickstream enrichment took almost three times as long as usual and missed its
+  02:20 SLA. The release added four columns to events_enriched. Find out where the time goes, why the executors
+  report so little CPU time for it, and what the fix is (the team has three ideas; check them).
+
+job:                                          # the same job and cluster as 00
+  workload: clickstream_enrichment
+  app_name: clickstream-daily-enrichment
+  user: svc_analytics
+  queue: etl
+  cluster:
+    cluster_timestamp: 1791902144377          # the active RM (rm1) started 2026-10-13 14:35 UTC
+    rm_standby_hosts: [rm2.hadoop.prod.internal]
+    rm_cluster_id: yarn-prod
+    rm_epoch: 23
+  executors: {instances: 40, cores: 4, memory: 16g, driver_memory: 8g, driver_cores: 2}
+  conf:                                       # the Airflow task's spark-submit
+    spark.yarn.queue: etl
+    spark.dynamicAllocation.enabled: false
+    spark.sql.shuffle.partitions: 2400
+    spark.sql.files.maxPartitionBytes: 256m
+    spark.sql.sources.partitionOverwriteMode: dynamic
+    spark.serializer: org.apache.spark.serializer.KryoSerializer
+    spark.sql.adaptive.skewJoin.enabled: false
+
+runs:
+  last_good:
+    label: "Last good run: 2026-12-08 (dt=2026-12-07)"
+    app_seq: 54493
+    seed: 20261207
+    started_at: "2026-12-08T02:10:06.124Z"
+    params: {dt: "2026-12-07", funnel_by_campaign: true}
+    # Release 2.7.1 (13-missing-cache's fix): the aggregates read events_enriched back; the funnel by campaign
+  incident:
+    label: "Incident run: 2026-12-09 (dt=2026-12-08)"
+    app_seq: 54671
+    seed: 20261208
+    started_at: "2026-12-09T02:10:05.876Z"
+    # Release 2.8 (BI-3188, deployed 2026-12-08 16:20):
+    #   @F.udf("string")
+    #   def utm_param(url, name): ... parse_qs(urlsplit(url).query).get(name) ...
+    #   ... *(utm_param("page_url", F.lit(f"utm_{n}")).alias(UTM_COLUMN[n]) for n in UTM), "dt")
+    # The cause is the code; no fault is injected.
+    params: {dt: "2026-12-08", funnel_by_campaign: true, utm_columns: python}
