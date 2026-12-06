@@ -2076,11 +2076,191 @@ S10 = {
     "E14": _s10_scan_time,
 }
 
+# ---------------------------------------------------------------------------- scenario 11 (driver bottleneck)
+
+
+def _s11_jobs(x: Ctx) -> list[dict]:
+    return sorted(x.get("jobs"), key=lambda j: j["jobId"])
+
+
+def _s11_topandas(x: Ctx) -> tuple[dict, dict]:
+    """The toPandas job and the job after it (the createDataFrame write)."""
+    jobs = _s11_jobs(x)
+    i = next(i for i, j in enumerate(jobs) if j["name"].startswith("toPandas at "))
+    return jobs[i], jobs[i + 1]
+
+
+def _s11_short_site(name: str) -> str:
+    """A job's name as the Jobs table shows it, the script's container directory cut to `…/`."""
+    return re.sub(r"at /\S+/(\w+\.py:\d+)", r"at …/\1", name)
+
+
+def _s11_job_cell(j: dict) -> str:
+    return (f"job {j['jobId']} ({_s11_short_site(j['name'])}) "
+            f"{fmt_duration(_ts(j['completionTime']) - _ts(j['submissionTime']))}")
+
+
+def _s11_gap(c: Ctx) -> str:
+    """Jobs tab: the toPandas job, the job after it, and the time from the one's completion to the other's
+    submission (the Event Timeline's empty stretch)."""
+    tp, nxt = _s11_topandas(c)
+    gap = _ts(nxt["submissionTime"]) - _ts(tp["completionTime"])
+    return f"{_s11_job_cell(tp)}, {_s11_job_cell(nxt)}; {fmt_duration(gap)} between them"
+
+
+def _s11_busy(c: Ctx) -> str:
+    """Jobs tab: the time some job was running (the union of the jobs' bars on the Event Timeline) against the
+    application's duration, last good → incident."""
+    def row(x: Ctx) -> str:
+        spans = sorted((_ts(j["submissionTime"]), _ts(j["completionTime"])) for j in _s11_jobs(x))
+        busy, end = 0.0, -math.inf
+        for a, b in spans:
+            if b > end:
+                busy += b - max(a, end)
+                end = b
+        app = c.hs.get(f"applications/{x.app_id}")["attempts"][0]["duration"]
+        return f"{len(spans)} jobs, a job running {fmt_duration(busy)} of {fmt_duration(app)}"
+
+    return f"{row(c.runs['last_good'])} → {row(c)}"
+
+
+def _s11_queries(c: Ctx) -> str:
+    """SQL tab, incident: the two queries after customer_daily_activity, their durations, and the time from the
+    first one's end to the second one's submission."""
+    q = sorted(c.get("sql", details="false"), key=lambda e: e["id"])
+    a, b = q[-2], q[-1]
+    gap = _ts(b["submissionTime"]) - (_ts(a["submissionTime"]) + a["duration"])
+    return (f"query {a['id']} {fmt_duration(a['duration'])}, query {b['id']} {fmt_duration(b['duration'])}; "
+            f"query {b['id']} submitted {fmt_duration(gap)} after query {a['id']} ended")
+
+
+def _s11_collect_rows(c: Ctx) -> str:
+    """SQL tab, incident, the toPandas query: the activity scan's rows and the `isnotnull(spend)` Filter's (what
+    goes to the driver)."""
+    q = sorted(c.get("sql", details="false"), key=lambda e: e["id"])[-2]["id"]
+    (scan,) = _nodes(c, q, "Scan parquet ")
+    (filt,) = _nodes(c, q, "Filter")
+    return f"scan {_rows(scan):,} rows, Filter {_rows(filt):,} rows"
+
+
+def _s11_collect_stage(c: Ctx) -> str:
+    """Stages tab, the toPandas stage: tasks, input, duration; its Summary Metrics: Getting Result Time median
+    and max."""
+    tp, _ = _s11_topandas(c)
+    (sid,) = tp["stageIds"]
+    s = c.stage(sid)
+    q = _summary(c, sid, "0.5,1.0")["gettingResultTime"]
+    return (f"stage {sid}: {s['numTasks']:,} tasks, {fmt_bytes(s['inputBytes'])}, {fmt_duration(_stage_ms(s))}; "
+            f"Getting Result Time median {fmt_duration(q[0])}, max {fmt_duration(q[1])}")
+
+
+def _s11_result_sizes(c: Ctx) -> str:
+    """REST taskList of the toPandas stage: the tasks' serialized results (`resultSize`), their sum and how many
+    are above spark.task.maxDirectResultSize (1 MiB)."""
+    tp, _ = _s11_topandas(c)
+    (sid,) = tp["stageIds"]
+    sizes = [t["taskMetrics"]["resultSize"] for t in c.tasks(sid)]
+    return (f"{len(sizes)} results, {fmt_bytes(sum(sizes))} in all, {sum(s > 1 << 20 for s in sizes)} above 1 MiB, "
+            f"largest {fmt_bytes(max(sizes))}")
+
+
+def _s11_blockmanager_results(c: Ctx) -> str:
+    """Every executor's stderr: `Finished task … bytes result sent via BlockManager)` lines and their bytes."""
+    n, total = 0, 0
+    for e in c.get("allexecutors"):
+        if e["id"] == "driver":
+            continue
+        for b in re.findall(r"INFO Executor: Finished task \S+ in stage \S+ \(TID \d+\)\. (\d+) bytes result sent "
+                            r"via BlockManager\)", _stderr(e)):
+            n, total = n + 1, total + int(b)
+    return f"{n} lines, {fmt_bytes(total)}"
+
+
+_LOG_TS = re.compile(r"^(\d\d)/(\d\d)/(\d\d) (\d\d):(\d\d):(\d\d) ", re.M)
+
+
+def _s11_silence(c: Ctx) -> str:
+    """The driver's stderr: the longest stretch without a line, the line before it and the line after it."""
+    import datetime as dt
+
+    lines = [ln for ln in _driver_stderr(c).splitlines() if _LOG_TS.match(ln)]
+
+    def at(ln: str) -> dt.datetime:
+        return dt.datetime.strptime(ln[:17], "%y/%m/%d %H:%M:%S")
+
+    i = max(range(1, len(lines)), key=lambda k: at(lines[k]) - at(lines[k - 1]))
+    gap = (at(lines[i]) - at(lines[i - 1])).total_seconds()
+    before = re.sub(r", took [0-9.]+ s$", "", lines[i - 1].split(": ", 1)[1])
+    after = lines[i].split(": ", 1)[1].split(" with ")[0]
+    return f"{int(gap // 60)} min {int(gap % 60)} s without a line: {_s11_short_site(before)} → {after}"
+
+
+def _s11_large_task(c: Ctx) -> str:
+    """The driver's stderr: TaskSetManager's large-task warning."""
+    m = re.search(r"WARN TaskSetManager: (Stage \d+ contains a task of very large size \(\d+ KiB\)\. The maximum "
+                  r"recommended task size is \d+ KiB\.)", _driver_stderr(c))
+    return m.group(1)
+
+
+def _s11_driver_stdout(c: Ctx) -> str:
+    """The driver's stdout (its container's, through the Executors tab's driver row)."""
+    d = next(e for e in c.get("allexecutors") if e["id"] == "driver")
+    text = requests.get(d["executorLogs"]["stdout"].replace("start=-4096", "start=0"), timeout=60).text
+    body = re.sub(r"(?s).*<pre[^>]*>(.*)</pre>.*", r"\1", text).strip()
+    return "empty" if not body else f"{len(body.splitlines())} lines"
+
+
+def _s11_rdd_scan(c: Ctx) -> str:
+    """SQL tab, incident, the write after toPandas: its `Scan ExistingRDD`'s rows and RDD (Details), and the
+    written output."""
+    q = sorted(c.get("sql", details="false"), key=lambda e: e["id"])[-1]["id"]
+    (scan,) = _nodes(c, q, "Scan ExistingRDD")
+    (w,) = _nodes(c, q, "Execute InsertIntoHadoopFsRelationCommand")
+    (b,) = _s13_final_blocks(c, q, "Scan ExistingRDD")
+    rdd = re.search(r"(MapPartitionsRDD\[\d+\] at \w+ at [\w.]+:\d+)", b).group(1)
+    return (f"{_rows(scan):,} rows from {rdd}; {_metric(w, 'number of written files')} files, "
+            f"{_metric(w, 'written output')}")
+
+
+def _s11_write_stage(c: Ctx) -> str:
+    """The createDataFrame write's stage (tasks, duration) and every executor's `PythonRunner: Times:` lines (a
+    Python worker per task unpickles the task's rows), with their median total."""
+    _, nxt = _s11_topandas(c)
+    (sid,) = nxt["stageIds"]
+    s = c.stage(sid)
+    totals = []
+    for e in c.get("allexecutors"):
+        if e["id"] != "driver":
+            totals += [int(t) for t in re.findall(r"INFO PythonRunner: Times: total = (\d+), ", _stderr(e))]
+    totals.sort()
+    return (f"stage {sid}: {s['numTasks']:,} tasks, {fmt_duration(_stage_ms(s))}; {len(totals)} PythonRunner Times "
+            f"lines, median total = {totals[len(totals) // 2]:,} ms")
+
+
+S11 = {
+    "E1": lambda c: f"{_app_duration(c.runs['last_good'])} → {_app_duration(c)}",
+    "E2": lambda c: f"{_sql_durations(c.runs['last_good'])} → {_sql_durations(c)}",
+    "E3": _s11_busy,
+    "E4": _s11_gap,
+    "E5": _s11_queries,
+    "E6": _s10_executor_totals,
+    "E7": _s11_collect_rows,
+    "E8": _s11_collect_stage,
+    "E9": _s11_result_sizes,
+    "E10": _s11_blockmanager_results,
+    "E11": _s11_silence,
+    "E12": _s11_driver_stdout,
+    "E13": _s11_rdd_scan,
+    "E14": _s11_large_task,
+    "E15": _s11_write_stage,
+    "E16": _same_conf_both,
+}
+
 EVIDENCE = {"00-healthy-baseline": S00, "01-join-skew": S01, "02-shuffle-partitions-spill": S02,
             "03-memory-overhead-kills": S03, "04-small-files": S04, "05-missed-broadcast-join": S05,
             "09-bad-node-straggler": S09, "06-partition-pruning-failure": S06, "07-exploding-join": S07,
-            "10-python-udf": S10, "12-fetch-failure-stage-retry": S12, "13-missing-cache": S13,
-            "15-skewed-output": S15}
+            "10-python-udf": S10, "11-driver-bottleneck": S11, "12-fetch-failure-stage-retry": S12,
+            "13-missing-cache": S13, "15-skewed-output": S15}
 
 
 # ---------------------------------------------------------------------------- solution.md

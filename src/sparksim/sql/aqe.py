@@ -41,6 +41,7 @@ from ..model.workload import (
     PartialAggregate,
     PythonCost,
     PythonEval,
+    ResultSink,
     ScanSource,
     ShuffleSink,
     ShuffleSource,
@@ -58,7 +59,7 @@ from ..model.workload import (
 from ..model.workload import (
     SortMergeJoin as SMJOp,
 )
-from .dataframe import LNode, PlanContext, infer_filters, plan_physical
+from .dataframe import LCollect, LNode, PlanContext, infer_filters, plan_physical
 from .expr import SQL_ARROW_BATCHED_UDF, Attr, Lit, PythonUDF, cache_stats_bytes, unsafe_row_bytes
 from .nodes import (
     AdaptiveSparkPlan,
@@ -76,6 +77,7 @@ from .nodes import (
     InputAdapter,
     Project,
     QueryStage,
+    RDDScan,
     ShuffleExchange,
     Sort,
     SortMergeJoin,
@@ -93,7 +95,55 @@ def stage_name(stage: QueryStage) -> str:
     return getattr(stage, "name", None) or f"qs{stage.stage_id}"
 
 
-class AdaptiveExecution:
+class _Codegen:
+    """`CollapseCodegenStages`: WholeStageCodegen + InputAdapter, ids from one counter per query, children first."""
+
+    ctx: PlanContext
+    codegen_counter: int
+
+    def _collapse(self, plan: SparkPlan) -> SparkPlan:
+        return self._insert_wsc(plan)
+
+    def _insert_wsc(self, p: SparkPlan) -> SparkPlan:
+        if p.codegen:
+            inner = self._insert_input_adapter(p)
+            self.codegen_counter += 1
+            return WholeStageCodegen(inner, self.codegen_counter)
+        return p.with_new_children([self._insert_wsc(c) for c in p.children], self.ctx.plan_ids)
+
+    def _insert_input_adapter(self, p: SparkPlan) -> SparkPlan:
+        if not p.codegen:
+            return InputAdapter([self._insert_wsc(p)])
+        if isinstance(p, SortMergeJoin):
+            return p.with_new_children([InputAdapter([self._insert_wsc(c)]) for c in p.children], self.ctx.plan_ids)
+        return p.with_new_children([self._insert_input_adapter(c) for c in p.children], self.ctx.plan_ids)
+
+
+class StaticExecution(_Codegen):
+    """A query AQE leaves alone (`dataframe.is_static`): the planner's plan with its columnar transitions and
+    codegen stages is the executed plan, posted once with the SQLExecutionStart (no AdaptiveSparkPlan, no
+    update). One job: the write's, or the collect's."""
+
+    def __init__(self, query: LNode, ctx: PlanContext):
+        infer_filters(query)
+        self.logical = query
+        self.ctx = ctx
+        self.codegen_counter = 0
+        self.stages: list[QueryStage] = []
+        self.root = self._collapse(apply_columnar(plan_physical(query, ctx), ctx))
+
+    def final_spec(self) -> StageSpec:
+        return self.collect_spec() if isinstance(self.logical, LCollect) else _write_spec(self.root)
+
+    def collect_spec(self) -> StageSpec:
+        """`executeCollect`: the plan's rows, encoded and compressed per task, are the tasks' results."""
+        q = self.logical
+        assert isinstance(q, LCollect)
+        b = _chain(self.root)
+        return b.spec("result", ResultSink(q.result_row_bytes, collect=True, node=self.root))
+
+
+class AdaptiveExecution(_Codegen):
     def __init__(self, query: LNode, ctx: PlanContext, coalescer: Coalescer, name_prefix: str = "",
                  final_stage_shuffle_opt: bool = True):
         self.name_prefix = name_prefix  # makes stage names unique across the app's executions
@@ -195,25 +245,6 @@ class AdaptiveExecution:
 
         return rewrite(plan)
 
-    # ------------------------------------------------------------------ CollapseCodegenStages
-
-    def _collapse(self, plan: SparkPlan) -> SparkPlan:
-        return self._insert_wsc(plan)
-
-    def _insert_wsc(self, p: SparkPlan) -> SparkPlan:
-        if p.codegen:
-            inner = self._insert_input_adapter(p)
-            self.codegen_counter += 1
-            return WholeStageCodegen(inner, self.codegen_counter)
-        return p.with_new_children([self._insert_wsc(c) for c in p.children], self.ctx.plan_ids)
-
-    def _insert_input_adapter(self, p: SparkPlan) -> SparkPlan:
-        if not p.codegen:
-            return InputAdapter([self._insert_wsc(p)])
-        if isinstance(p, SortMergeJoin):
-            return p.with_new_children([InputAdapter([self._insert_wsc(c)]) for c in p.children], self.ctx.plan_ids)
-        return p.with_new_children([self._insert_input_adapter(c) for c in p.children], self.ctx.plan_ids)
-
     # ------------------------------------------------------------------ engine stage specs
 
     def stage_spec(self, stage: QueryStage) -> StageSpec:
@@ -235,13 +266,16 @@ class AdaptiveExecution:
         return b.spec(f"{self.name_prefix}build", sink)
 
     def final_spec(self) -> StageSpec:
-        root = self.root.current
-        assert isinstance(root, DataWritingCommand), "only write queries are modelled so far"
-        writes = root.children[0]
-        assert isinstance(writes, WriteFiles)
-        b = _chain(writes.children[0])
-        sink = replace(root.cmd.sink, node=root)
-        return b.spec("result", sink)
+        return _write_spec(self.root.current)
+
+
+def _write_spec(root: SparkPlan) -> StageSpec:
+    assert isinstance(root, DataWritingCommand), "only write queries are modelled with AQE"
+    writes = root.children[0]
+    assert isinstance(writes, WriteFiles)
+    b = _chain(writes.children[0])
+    sink = replace(root.cmd.sink, node=root)
+    return b.spec("result", sink)
 
 
 # --------------------------------------------------------------------------- columnar transitions
@@ -368,6 +402,8 @@ def _chain(n: SparkPlan) -> _Branch:
         return _chain(n.children[0])
     if isinstance(n, FileSourceScan):
         return _Branch([ScanSource(n.dataset, node=n)], [[]])
+    if isinstance(n, RDDScan):
+        return _Branch([n.source], [[]])
     if isinstance(n, AQEShuffleRead):
         st = n.children[0]
         return _Branch([ShuffleSource(stage_name(st), unsafe_row_bytes(st.output()), node=st.plan, read=n)], [[]])

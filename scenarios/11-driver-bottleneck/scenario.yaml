@@ -1,0 +1,63 @@
+# Scenario 11: release 2.9 scores every paying customer in pandas on the driver.
+# CRM-2290 asked for a daily engagement score (1-10) and tier per customer with a purchase, for the CRM team's
+# campaigns. A data scientist's notebook code went into the job as it was: toPandas() of the day's buyers (6.7 M
+# rows), pandas apply() of a Python function per row, pd.cut for the tier, then spark.createDataFrame(pdf) and a
+# parquet write. Arrow is off (the platform's default), so every row is a Java object turned into a Python tuple, a
+# pandas row, a Python call and a pickle on the one driver, while 40 executors (160 cores) sit idle for minutes.
+# The Jobs tab's Event Timeline shows the gap between two jobs; the jobs themselves are short. The executors'
+# logs show the toPandas results going through the BlockManager (above spark.task.maxDirectResultSize) and the
+# driver's log the large-task warning of the createDataFrame stage.
+# Checked on real Spark 3.5.9 (reference/local/driver_bottleneck.txt): the plans (no AQE without an exchange, Scan
+# ExistingRDD), the RDD chain and call sites of toPandas and createDataFrame, the cost per row of each Python step,
+# the indirect task results and their log lines, the large-task WARN, the native fix giving the same scores.
+# Schema: src/sparksim/scenario/schema.py. Generate: uv run sparksim generate 11-driver-bottleneck
+id: 11-driver-bottleneck
+title: "The busy driver"
+difficulty: medium
+topics: [driver bottleneck, toPandas, createDataFrame, Event Timeline, idle executors, task result size,
+         spark.driver.maxResultSize, driver logs, Arrow, Catalyst built-in functions]
+summary: >-
+  The night after release 2.9 the clickstream enrichment took seven minutes longer than usual and missed its
+  02:20 SLA. The release added one small table for the CRM team, and every stage of the run is as fast as the night
+  before. Find out where the time goes and what the fix is.
+
+job:                                          # the same job and cluster as 00
+  workload: clickstream_enrichment
+  app_name: clickstream-daily-enrichment
+  user: svc_analytics
+  queue: etl
+  cluster:
+    cluster_timestamp: 1791902144377          # the active RM (rm1) started 2026-10-13 14:35 UTC
+    rm_standby_hosts: [rm2.hadoop.prod.internal]
+    rm_cluster_id: yarn-prod
+    rm_epoch: 23
+  executors: {instances: 40, cores: 4, memory: 16g, driver_memory: 8g, driver_cores: 2}
+  conf:                                       # the Airflow task's spark-submit
+    spark.yarn.queue: etl
+    spark.dynamicAllocation.enabled: false
+    spark.sql.shuffle.partitions: 2400
+    spark.sql.files.maxPartitionBytes: 256m
+    spark.sql.sources.partitionOverwriteMode: dynamic
+    spark.serializer: org.apache.spark.serializer.KryoSerializer
+    spark.sql.adaptive.skewJoin.enabled: false
+
+runs:
+  last_good:
+    label: "Last good run: 2026-12-11 (dt=2026-12-10)"
+    app_seq: 55036
+    seed: 20261210
+    started_at: "2026-12-11T02:10:06.583Z"
+    params: {dt: "2026-12-10", funnel_by_campaign: true, utm_columns: native}
+    # Release 2.8.1 (10-python-udf's fix): the UTM columns from parse_url / url_decode
+  incident:
+    label: "Incident run: 2026-12-12 (dt=2026-12-11)"
+    app_seq: 55217
+    seed: 20261211
+    started_at: "2026-12-12T02:10:07.341Z"
+    # Release 2.9 (CRM-2290, deployed 2026-12-11 15:40):
+    #   pdf = act.where(F.col("spend").isNotNull()).select(*ACTIVITY_COLS).toPandas()
+    #   pdf["score"] = pdf.apply(engagement_score, axis=1)
+    #   pdf["tier"] = tiers(pdf["score"])
+    #   spark.createDataFrame(pdf[SCORE_COLS]).write.mode("overwrite").parquet(f"{WH}/crm.db/engagement_scores/dt={DT}")
+    # The cause is the code; no fault is injected.
+    params: {dt: "2026-12-11", funnel_by_campaign: true, utm_columns: native, crm_scores: pandas}

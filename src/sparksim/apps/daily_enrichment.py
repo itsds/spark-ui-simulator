@@ -100,6 +100,29 @@ UDF per parameter that maps it over the Series (`url.map(lambda u: utm_param(u, 
 
     F.lower(F.url_decode(F.parse_url("page_url", F.lit("QUERY"), F.lit(f"utm_{n}"))))
 
+`crm_scores` is release 2.9's new step (CRM-2290, 2026-12-11): a daily engagement score and tier for every customer
+who bought something that day, written to crm.db.engagement_scores for the CRM team's campaigns. `"none"` (the
+default) is the script before it. `"pandas"` is the release, a data scientist's notebook code moved into the job
+(Arrow off, the platform's default):
+
+    import pandas as pd
+    def engagement_score(row): ...      # 1-10 from events, spend and how late in the day the customer was seen
+    def tiers(score): return pd.cut(score, [0, 3, 6, 8, 10], labels=[...]).astype(str)
+    ...
+    sc.setJobDescription(f"engagement_scores dt={DT}: ...")
+    act = spark.read.option("basePath", ACTIVITY).parquet(f"{ACTIVITY}/dt={DT}")
+    pdf = act.where(F.col("spend").isNotNull()).select(*ACTIVITY_COLS).toPandas()
+    pdf["score"] = pdf.apply(engagement_score, axis=1)
+    pdf["tier"] = tiers(pdf["score"])
+    spark.createDataFrame(pdf[SCORE_COLS]).write.mode("overwrite").parquet(f"{WH}/crm.db/engagement_scores/dt={DT}")
+
+Every buyer's row goes to the driver; the Python driver builds a pandas DataFrame, calls the function once per row,
+converts and pickles every row back, and the cluster waits (`11-driver-bottleneck`). `"native"` is the fix, the
+same score as Spark expressions (`F.when` chains, `F.least`), one write on the executors:
+
+    act.where(F.col("spend").isNotNull()).select("customer_id", "events", "spend", score.alias("score"),
+                                                 tier.alias("tier")).write.mode("overwrite").parquet(...)
+
 The physical plans, the SQL tab and every number come from the queries and the data through the planner, the
 cost model and the scheduler.
 """
@@ -113,7 +136,17 @@ from ..cost import calibration as cal
 from ..engine.runtime import InputDataset, TablePartition
 from ..model.workload import HotKey, KeySpace, WriteSink
 from ..sql.dataframe import Column, SparkSession, SqlQuery, Table, agg
-from ..sql.expr import SQL_ARROW_BATCHED_UDF, SQL_BATCHED_UDF, SQL_SCALAR_PANDAS_UDF, Func, Lit, Not, PythonUDF
+from ..sql.expr import (
+    SQL_ARROW_BATCHED_UDF,
+    SQL_BATCHED_UDF,
+    SQL_SCALAR_PANDAS_UDF,
+    Func,
+    IsNotNull,
+    Lit,
+    Not,
+    PythonUDF,
+    Template,
+)
 from .base import Params, Workload
 
 MiB = 1024 * 1024
@@ -218,6 +251,31 @@ ENRICHED_UTM = Table(ENRICHED_ROOT, _ENRICHED_COLS + (
 # from release 2.4: geo_city after campaign (the select's order)
 ENRICHED_GEO = Table(ENRICHED_ROOT, _ENRICHED_COLS + _ENRICHED_TAIL[:1] + (C("geo_city", "string", 9, 1.2),)
                      + _ENRICHED_TAIL[1:], (C("dt", "date"),))
+# What the third query writes: one row per customer and day (spend null without a revenue event; 31 bytes per row)
+ACTIVITY_ROOT = f"{WH}/analytics.db/customer_daily_activity"
+ACTIVITY = Table(ACTIVITY_ROOT, (
+    C("customer_id", "bigint", pq=9.0), C("events", "bigint", pq=1.6), C("spend", "double", pq=1.4),
+    C("first_seen", "timestamp", pq=9.5), C("last_seen", "timestamp", pq=9.5)), (C("dt", "date"),))
+ACTIVITY_COLS = ("customer_id", "events", "spend", "first_seen", "last_seen")
+# release 2.9's output, written to the day's directory without partitionBy
+SCORES_ROOT = f"{WH}/crm.db/engagement_scores"
+SCORES = Table(SCORES_ROOT, (
+    C("customer_id", "bigint", pq=8.6), C("events", "bigint", pq=1.4), C("spend", "double", pq=4.6),
+    C("score", "bigint", pq=0.5), C("tier", "string", 7, 0.4)))
+CRM_SCORES = ("none", "pandas", "native")
+# [norm] Customers with a revenue event among a day's identified active customers (logged-in visitors of a fashion
+# shop buy far more often than its anonymous traffic): spend is not null for 11 % of customer_daily_activity's rows.
+BUYER_SHARE = 0.11
+# the toPandas tasks' result per row: the five columns as compressed UnsafeRows, spend never null among buyers
+COLLECT_ROW_BYTES = cal.COLLECT_REF_ROW_BYTES + cal.COLLECT_REF_NULL_SPEND * cal.COLLECT_DOUBLE_BYTES
+PICKLED_ROW_BYTES = cal.PICKLE_REF_ROW_BYTES + cal.COLLECT_REF_NULL_SPEND * cal.PICKLE_DOUBLE_BYTES
+# the score's last term: hours from last_seen to the end of the day (the epoch second of DT + 1 day)
+_SCORE_FMT = ("((CASE WHEN ({0} >= 100) THEN 4 WHEN ({0} >= 25) THEN 3 WHEN ({0} >= 5) THEN 2 ELSE 1 END + CASE WHEN "
+              "({1} >= 250.0) THEN 4 WHEN ({1} >= 50.0) THEN 3 WHEN ({1} > 0.0) THEN 2 ELSE 0 END) + CASE WHEN "
+              "((cast(({end} - cast({2} as bigint)) as double) / 3600.0) <= 3.0) THEN 2 WHEN ((cast(({end} - "
+              "cast({2} as bigint)) as double) / 3600.0) <= 12.0) THEN 1 ELSE 0 END)")
+_TIER_FMT = ("CASE WHEN ({0} <= 3) THEN dormant WHEN ({0} <= 6) THEN casual WHEN ({0} <= 8) THEN engaged "
+             "ELSE champion END")
 
 
 def _day(d: str, days: int) -> str:
@@ -290,6 +348,15 @@ def utm_columns(spark: SparkSession, url, mode: str) -> tuple[list, float | None
 
 # lines the script grows by before the enrichment's write (the imports, the UDF or helper, the select's columns)
 UTM_SHIFT = {"campaign": 0, "python": 13, "python_arrow": 13, "pandas": 18, "native": 6}
+# release 2.9's `import pandas as pd`, engagement_score and tiers at the top of the script (the native fix keeps its
+# expressions at the step itself)
+CRM_SHIFT = {"none": 0, "pandas": 30, "native": 0}
+
+
+def day_end_epoch(dt: str) -> int:
+    """The epoch second of the end of day `dt` (the session time zone is UTC)."""
+    return int(_dt.datetime.combine(_dt.date.fromisoformat(dt) + _dt.timedelta(days=1), _dt.time(),
+                                    _dt.UTC).timestamp())
 
 
 def queries(p: Params, data) -> tuple[SqlQuery, ...]:
@@ -299,6 +366,10 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     by_event_date = p["events_read"] != "partition_path"
     shift = 3 if by_event_date else 0  # DATA-4398's read is three lines longer
     shift += UTM_SHIFT.get(p["utm_columns"], 0)
+    crm = p["crm_scores"]
+    if crm not in CRM_SCORES:
+        raise ValueError(f"crm_scores: {crm!r} is not one of {CRM_SCORES}")
+    shift += CRM_SHIFT[crm]
     if p["customers_current"] and not any(c[0] == "is_current" for c in data["customers"].added_columns):
         raise ValueError("customers_current: the customer table has no is_current column")
 
@@ -414,10 +485,51 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
                         .agg(agg("count", None, "events"), agg("sum", e["revenue"], "spend"),
                              agg("min", e["event_ts"], "first_seen"), agg("max", e["event_ts"], "last_seen"),
                              groups=ACTIVE_CUSTOMER))
-        return per_customer.write_parquet(out, ["dt"], WriteSink(f"{out}/dt={dt}", bytes_per_row=31))
+        return per_customer.write_parquet(out, ["dt"], WriteSink(f"{out}/dt={dt}",
+                                                                bytes_per_row=ACTIVITY.file_bytes_per_row))
+
+    def buyers(spark: SparkSession):
+        act = spark.read(ACTIVITY, f"{ACTIVITY_ROOT}/dt={dt}")
+        return act, act.where(IsNotNull(act["spend"]), selectivity=BUYER_SHARE)
+
+    def crm_collect(spark: SparkSession):
+        act, b = buyers(spark)
+        return b.select(*(act[c] for c in ACTIVITY_COLS)).to_pandas(
+            "crm_buyers", py_ns_per_row=cal.ENGAGEMENT_APPLY_PY_NS + cal.ENGAGEMENT_TIERS_PY_NS,
+            result_row_bytes=COLLECT_ROW_BYTES)
+
+    def crm_write(spark: SparkSession):
+        scores = spark.create_dataframe("crm_buyers", [(c.name, c.dtype, c.avg_bytes) for c in SCORES.columns],
+                                        PICKLED_ROW_BYTES)
+        out = f"{SCORES_ROOT}/dt={dt}"
+        return scores.write_parquet(out, [], WriteSink(out, SCORES.file_bytes_per_row))
+
+    def crm_native(spark: SparkSession):
+        act, b = buyers(spark)
+        fmt = _SCORE_FMT.replace("{end}", str(day_end_epoch(dt)))
+        points = Template(fmt, (act["events"], act["spend"], act["last_seen"]), "int")
+        least = Template("least(10, {0})", (points,), "int")
+        score = Template("cast({0} as bigint)", (least,), "bigint")
+        tier = Template(_TIER_FMT, (least,), "string", avg_bytes=7.0)
+        out = f"{SCORES_ROOT}/dt={dt}"
+        return (b.select(act["customer_id"], act["events"], act["spend"], score.alias("score"), tier.alias("tier"),
+                         ns=cal.ENGAGEMENT_NATIVE_NS)
+                .write_parquet(out, [], WriteSink(out, SCORES.file_bytes_per_row)))
 
     read_back = 0 if from_df else 1  # release 2.7 drops each aggregate's `e = spark.read...` line
     funnel_what = "page type, funnel step, device, country" + (", campaign" if by_campaign else "")
+    activity_line = (78 if p["geo_udf"] else 69 + 2 * read_back) + shift
+    crm_what = f"engagement_scores dt={dt}: engagement score and tier per customer with a purchase (CRM-2290)"
+    crm: tuple[SqlQuery, ...] = ()
+    if p["crm_scores"] == "pandas":
+        crm = (SqlQuery(crm_what, crm_collect, action="toPandas", planning_ms=(40, 150), source_line=activity_line + 5,
+                        source='pdf = act.where(F.col("spend").isNotNull()).select(*ACTIVITY_COLS).toPandas()'),
+               SqlQuery(crm_what, crm_write, think_ms=(3, 25), planning_ms=(12, 30), source_line=activity_line + 9,
+                        source='spark.createDataFrame(pdf[SCORE_COLS]).write.mode("overwrite")'
+                        '.parquet(f"{WH}/crm.db/engagement_scores/dt={DT}")'))
+    elif p["crm_scores"] == "native":
+        crm = (SqlQuery(crm_what, crm_native, planning_ms=(60, 200), source_line=activity_line + 18,
+                        source='.write.mode("overwrite").parquet(f"{WH}/crm.db/engagement_scores/dt={DT}"))'),)
     return (
         SqlQuery(f"events_enriched dt={dt}: web events + page catalog (broadcast) + customers (sort-merge join)",
                  enrich, think_ms=(2_400, 4_200), source_line=(61 if p["geo_udf"] else 54) + shift,
@@ -426,11 +538,11 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
                  source_line=(69 if p["geo_udf"] else 61 + read_back) + shift,
                  source='daily.write.mode("overwrite").partitionBy("dt").parquet(f"{WH}/analytics.db/daily_funnel")'),
         SqlQuery(f"customer_daily_activity dt={dt}: events, spend, first and last event per customer", activity,
-                 source_line=(78 if p["geo_udf"] else 69 + 2 * read_back) + shift,
+                 source_line=activity_line,
                  source='per_customer.write.mode("overwrite")'
                  '.partitionBy("dt").parquet(f"{WH}/analytics.db/customer_daily_activity")',
                  unpersist_after=source == "dataframe_cached"),
-    )
+    ) + crm
 
 
 def datasets(p: Params) -> dict[str, InputDataset]:
@@ -481,8 +593,11 @@ WORKLOAD = Workload(
     # utm_columns: campaign from a regexp (default), the five UTM parameters from a row Python UDF (release 2.8:
     # "python"), the same as an Arrow-optimized UDF ("python_arrow") or pandas UDFs ("pandas"), or Spark's
     # parse_url / url_decode ("native", the fix)
+    # crm_scores: no engagement scores (default), release 2.9's toPandas + pandas apply + createDataFrame
+    # ("pandas"), or the score as Spark expressions ("native", the fix)
     params={"dt": "2026-11-02", "broadcast_hint": True, "geo_udf": False, "geo_reader": "per_task",
             "events_read": "partition_path", "customers_current": False, "write_layout": "dt", "salts": 32,
-            "aggregates_from": "table", "funnel_by_campaign": False, "utm_columns": "campaign"},
+            "aggregates_from": "table", "funnel_by_campaign": False, "utm_columns": "campaign",
+            "crm_scores": "none"},
     dist_resources=lambda p: (UDF_JAR, GEO_DB) if p["geo_udf"] else (),
 )

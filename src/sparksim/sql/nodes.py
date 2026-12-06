@@ -291,6 +291,36 @@ class FileSourceScan(SparkPlan):
         return out
 
 
+class RDDScan(SparkPlan):
+    """`RDDScanExec` ("Scan ExistingRDD"): the rows of an existing RDD, e.g. what `spark.createDataFrame` built from
+    the driver's local data (`applySchemaToPythonRDD`). A code-generated leaf (`InputRDDCodegen`): its
+    WholeStageCodegen reads the RDD directly, with no InputAdapter (checked on 3.5.9, reference/local/
+    driver_bottleneck.txt)."""
+
+    NODE = "Scan ExistingRDD"
+    codegen = True
+    leaf = True
+
+    def __init__(self, out: list[Attr], rdd, rdd_string: str, source=None):
+        super().__init__()
+        self.out = out
+        self.rdd = rdd  # sql.scopes.RddNode: the RDD's last node (its lineage is the stage's)
+        self.rdd_string = rdd_string  # RDD.toString: "MapPartitionsRDD[14] at applySchemaToPythonRDD at ..."
+        self.source = source  # model.workload.LocalRowsSource: the rows for the engine
+
+    def output(self) -> list[Attr]:
+        return self.out
+
+    def simple_string(self) -> str:
+        return f"{self.NODE}[{','.join(str(a) for a in self.out)}]"
+
+    def arg_string(self) -> str:
+        return f"{bracket(self.out)}, {self.rdd_string}, ExistingRDD, UnknownPartitioning(0)"
+
+    def metric_defs(self):
+        return _m(("numOutputRows", "number of output rows", SUM))
+
+
 class ColumnarToRow(SparkPlan):
     NODE = "ColumnarToRow"
     codegen = True
@@ -732,6 +762,8 @@ class DataWritingCommand(SparkPlan):
 
     def arg_string(self) -> str:
         c = self.cmd
+        if not c.partition_columns:  # no partitionBy: neither the partition columns nor the option (3.5.9, local)
+            return f"{c.output_path}, false, Parquet, [path={c.path_option}], {c.mode}, {bracket(c.output_columns)}"
         parts = ",".join(f'"{a.name}"' for a in c.partition_columns)  # a JSON array: ["dt","country"] (3.5.9)
         return (f"{c.output_path}, false, {bracket(c.partition_columns)}, Parquet, "
                 f"[__partition_columns=[{parts}], path={c.path_option}], {c.mode}, {bracket(c.output_columns)}")

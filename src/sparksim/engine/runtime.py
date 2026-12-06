@@ -78,19 +78,29 @@ from ..model.shuffle import (
     key_shares,
     row_shares_split,
 )
-from ..model.workload import CacheSink, CacheSource, ScanSource, ShuffleSink, ShuffleSource, StageSpec, WriteSink
+from ..model.workload import (
+    CacheSink,
+    CacheSource,
+    LocalRowsSource,
+    ResultSink,
+    ScanSource,
+    ShuffleSink,
+    ShuffleSource,
+    StageSpec,
+    WriteSink,
+)
 from ..rng import lognormal, numpy_rng, substream
 from ..sched.scheduler import LOCALITY_NAMES, Launch, SpeculationConf, TaskScheduler, TaskSet
 from ..sched.sim import Signal, Sim, any_of
 from ..sql import metrics as sqlm
 from ..sql import nodes as sqln
-from ..sql.aqe import AdaptiveExecution
-from ..sql.dataframe import PlanContext, PlanIds, SparkSession, SqlQuery
+from ..sql.aqe import AdaptiveExecution, StaticExecution
+from ..sql.dataframe import LCollect, LLocalRows, PlanContext, PlanIds, SparkSession, SqlQuery, is_static
 from ..sql.explain import explain_formatted, tree_string
 from ..sql.expr import ExprIds
 from ..sql.planinfo import allocate_metrics, plan_info
 from ..sql.scopes import ScopeSimulator
-from ..yarn import YarnApp
+from ..yarn import YarnApp, container_work_dir
 from . import callsites
 from .dynalloc import DynAllocConf, ExecutorAllocationManager
 from .yarn_am import ResourceManager, YarnAllocator, container_memory, pmem_diagnostics
@@ -268,6 +278,7 @@ class TaskRecord:
     fetch_retry: bool = False  # its failed fetch was retried once (the request was in flight at the death)
     extra_fetch: tuple | None = None  # FetchFailed: (exchange, join side, dead executor, at, variant, blocks)
     success_accums: list | None = None  # the Accumulables its Success TaskEnd listed (a Resubmitted repeats them)
+    getting_result: int = 0  # TaskInfo.Getting Result Time: a TaskResultGetter thread started fetching its result
 
     def __post_init__(self):
         if self.partition < 0:
@@ -471,6 +482,7 @@ class AppRun:
         self.plan_ids = PlanIds(substream(seed, "plan-ids"))
         self.spark = SparkSession(self.expr_ids, {**self.base_props, **dict(spec.conf)})
         self.scope_sim = ScopeSimulator(self.scope_ids, self.rdd_ids, substream(seed, "scopes"))
+        self.spark.local_rdds = self._local_rdds
         self.stage_stats: dict[str, tuple[int, int]] = {}  # query stage -> (sizeInBytes, rowCount)
         self.scan_parts: dict[tuple, list] = {}  # (path, selected partition directories) -> file partitions
 
@@ -525,6 +537,14 @@ class AppRun:
         self.storage_used: dict[str, int] = {}
         self.storage_log: dict[str, list[tuple[int, int]]] = {}
         self.cache_serializer = format(substream(seed, "cache-serializer").randrange(1 << 31), "x")
+        # Task results to the driver: the TaskResultGetter pool (when each thread is free again), the executors whose
+        # BlockManager the driver has a connection to (-> (opened at, ms it took)), the results' total per stage
+        # (spark.driver.maxResultSize) and the driver's own work after a collect
+        self.result_getters = [0] * cal.RESULT_GETTER_THREADS
+        self.result_peers: dict[str, tuple[int, int]] = {}
+        self.result_totals: dict[int, int] = {}
+        self.result_rng = substream(seed, "task-results")
+        self.driver_work: list[tuple[int, int, str, int]] = []  # (start, end, what, rows): the Python driver busy
 
     def localization_done(self, host: Host, t: int) -> int:
         """When a container launched on `host` at `t` can start: after its NodeManager has localized the app's
@@ -1079,6 +1099,9 @@ class AppRun:
         qrec.failed = self.sim.signal()
         self.queries.append(qrec)
         logical = q.build(self.spark)
+        if is_static(logical):
+            yield from self._run_static(qi, q, qrec, logical)
+            return
         known = len(self.caches)
         aqe = AdaptiveExecution(logical, self._plan_context(), self._coalescer, name_prefix=f"e{qi}.")
         # InMemoryFileIndex lists every leaf file under the paths read (a table root: all its partitions); a
@@ -1171,6 +1194,82 @@ class AppRun:
         if q.unpersist_after:
             yield self._jitter(cal.UNPERSIST_AFTER_ACTION_MS)
             self._unpersist_all()
+
+    def _run_static(self, qi: int, q: SqlQuery, qrec: QueryRecord, logical):
+        """A query AQE leaves alone (no exchange, no aggregate or join: `dataframe.is_static`): planned once, no
+        AdaptiveSparkPlan, one job. A toPandas (`LCollect`): the job's tasks send their rows to the driver, which
+        decodes them before the execution ends; then the Python driver builds the pandas DataFrame and runs the
+        script's own code over it, and no job runs meanwhile. A write over `createDataFrame` rows (`LLocalRows`):
+        the Python driver first converts and pickles every row (checked on 3.5.9, reference/local/
+        driver_bottleneck.txt)."""
+        local = _local_rows(logical)
+        if local is not None:
+            start = self.sim.now
+            yield self._python_ms(local.rows * cal.CREATE_DATAFRAME_PY_NS_PER_ROW)
+            self.driver_work.append((start, self.sim.now, "createDataFrame", local.rows))
+        exe = StaticExecution(logical, self._plan_context())
+        qrec.scans = [(s, len(self.hdfs.list_tree(s.relation.root_paths[0]))) for s in _scans(exe.root)]
+        qrec.planned_at = self.sim.now
+        listed = sum(n for _, n in qrec.scans)
+        yield self._jitter(q.planning_ms) + int(listed * cal.FILE_LISTING_MS_PER_FILE)
+        qrec.start = self.sim.now
+        self.scope_sim.skip(cal.STATIC_EXECUTION_SCOPES)
+        self._plan_event("sql_start", qrec, exe)
+        yield self._jitter(cal.STATIC_SQL_START_TO_JOB_MS)
+        collect = isinstance(logical, LCollect)
+        lineage = (self.scope_sim.materialize_collect(exe.root) if collect
+                   else self.scope_sim.materialize_write(exe.root))
+        self._stage_driver_metrics(qrec, exe.root)
+        final = self._submit_job(qi, q, exe, None, lineage, qrec)
+        yield any_of(self.sim, [final, qrec.failed])
+        if qrec.failed.fired:
+            raise NotImplementedError(f"query {q.description!r}: a failed job of a query AQE leaves alone is not "
+                                      "modelled")
+        stage = self.stages[self.jobs[-1].final_stage]
+        done = [t for a in self.attempts_of(stage) for t in a.tasks if t.ok]
+        if collect:
+            rows = sum(t.result.sink_rows for t in done)
+            # SparkPlan.executeCollect decodes every row into the result array before the execution ends
+            yield self._python_ms(rows * cal.COLLECT_DECODE_NS_PER_ROW)
+            qrec.end = self.sim.now
+            self._record("sql_end", qrec)
+            self.spark.collected[logical.name] = rows
+            start = self.sim.now
+            yield self._python_ms(rows * cal.TOPANDAS_PY_NS_PER_ROW)
+            self.driver_work.append((start, self.sim.now, "toPandas", rows))
+            if logical.py_ns_per_row:
+                start = self.sim.now
+                yield self._python_ms(rows * logical.py_ns_per_row)
+                self.driver_work.append((start, self.sim.now, "pandas", rows))
+            return
+        files = [t.result.output_file for t in done if t.result.output_file]
+        commit = int(cal.JOB_COMMIT_FIXED_MS + len(files) * cal.JOB_COMMIT_MS_PER_FILE * self.rng.uniform(0.85, 1.2))
+        yield commit
+        cmd = exe.root
+        self._record("driver_accum", (qi, sqlm.write_driver_updates(
+            cmd, len(files), sum(f[0] for f in files), sum(f[1] for f in files), 0, commit)))
+        qrec.end = self.sim.now + self.rng.randint(3, 40)
+        yield qrec.end - self.sim.now
+        self._record("sql_end", qrec)
+
+    def _python_ms(self, ns: float) -> int:
+        """The driver's own work (JVM or Python), measured per row on the local box and used unscaled (ADR-061)."""
+        return max(1, int(ns / 1e6 * self.rng.uniform(0.96, 1.04)))
+
+    def _local_rdds(self):
+        """`SparkSession.local_rdds`: the RDDs `createDataFrame` builds from the driver's rows (no Arrow), and the
+        string the plan's Scan ExistingRDD shows for the last one."""
+        self.scope_sim.skip(cal.CREATE_DATAFRAME_SCOPES)
+        rdd = self.scope_sim.materialize_local_rows()
+        return rdd, f"MapPartitionsRDD[{rdd.rdd_id}] at applySchemaToPythonRDD at NativeMethodAccessorImpl.java:0"
+
+    def callsite(self, q: SqlQuery) -> tuple[str, str]:
+        """(short form, long form) of the call site of a query's action."""
+        if q.action in callsites.PYTHON_CALLSITE_ACTIONS:
+            work = container_work_dir(self.nm_local_dirs.split(",")[0], self.spec.user, self.yapp,
+                                      self.yapp.am_container_id)
+            return callsites.python_callsite(q.action, f"{work}/{self.spec.script}", q.source_line)
+        return callsites.py4j_callsite(q.action)
 
     def _plan_context(self) -> PlanContext:
         stats = {}
@@ -1311,7 +1410,7 @@ class AppRun:
     def _plan_event(self, kind: str, qrec: QueryRecord, aqe: AdaptiveExecution) -> None:
         """SQLExecutionStart / SQLAdaptiveExecutionUpdate: the metric ids of new nodes are allocated now."""
         info = plan_info(aqe.root, self.accum_ids)
-        details = callsites.py4j_callsite(self.spec.queries[qrec.execution_id].action)[1]
+        details = self.callsite(self.spec.queries[qrec.execution_id])[1]
         self._record(kind, (qrec, explain_formatted(aqe.root), info, details))
 
     def _coalescer(self, stages) -> list[tuple[int, int]] | None:
@@ -1352,7 +1451,7 @@ class AppRun:
         """What the driver posts while it builds a stage's RDDs: scan files, AQEShuffleRead specs, partitions."""
         root = plan.children[0] if isinstance(plan, (sqln.ShuffleExchange, sqln.BroadcastExchange)) else plan
         site = (callsites.BROADCAST_SHORT if isinstance(plan, sqln.BroadcastExchange)
-                else callsites.py4j_callsite(self.spec.queries[qrec.execution_id].action)[0])
+                else self.callsite(self.spec.queries[qrec.execution_id])[0])
         for scan in sqlm.scans_in(root):
             if id(scan) not in self.scan_bc:  # ParquetFileFormat.buildReaderWithPartitionValues
                 r = self.bc_rng
@@ -1385,7 +1484,8 @@ class AppRun:
             spec = aqe.cache_spec(build)
         else:
             spec = aqe.stage_spec(qstage) if qstage is not None else aqe.final_spec()
-        plan_root = qstage.plan if qstage is not None else aqe.root.current
+        plan_root = qstage.plan if qstage is not None else (
+            aqe.root if isinstance(aqe, StaticExecution) else aqe.root.current)
 
         # Re-create the stages of every shuffle this stage depends on (they were cleaned up when their own
         # map-stage jobs finished): new ids, ancestors first; skipped when their outputs are available.
@@ -1529,6 +1629,12 @@ class AppRun:
                      on_fetch_failed=lambda a, st=stage: self._on_fetch_failed(st, a),
                      shuffle_map=stage.task_type == "ShuffleMapTask",
                      pref_executors=execs if any(e is not None for e in execs) else [])
+        if isinstance(spec.sink, ResultSink) and spec.sink.collect:
+            ts.on_result = lambda a, st=stage: self._on_result(st, a)
+        local = next((s for s in spec.sources if isinstance(s, LocalRowsSource)), None)
+        if local is not None:  # TaskSetManager serializes each task, its slice included, before it launches the next
+            ts.serialize_ms = lambda i, st=stage, src=local: (
+                st.plans[st.part(i)].local_rows * src.pickled_row_bytes * cal.TASK_SERIALIZE_NS_PER_BYTE / 1e6)
         stage.taskset = ts
         ts.done = self.sim.signal()
         ts.done.wait(lambda: self.sim.after(self._jitter(cal.STAGE_COMPLETE_DELAY_MS), self._stage_completed,
@@ -1669,12 +1775,13 @@ class AppRun:
         if spec.is_broadcast:
             short, details = callsites.BROADCAST_SHORT, callsites.BROADCAST_LONG
         else:
-            short, details = callsites.py4j_callsite(q.action)
+            short, details = self.callsite(q)
 
         # ---- partitions
         plans: list[TaskPlan] = []
         scan = next((s for s in spec.sources if isinstance(s, ScanSource)), None)
         cached = next((s for s in spec.sources if isinstance(s, CacheSource)), None)
+        local = next((s for s in spec.sources if isinstance(s, LocalRowsSource)), None)
         shuffle_srcs = [s for s in spec.sources if isinstance(s, ShuffleSource)]
         coalesced = False
         if scan is not None:
@@ -1689,6 +1796,9 @@ class AppRun:
                 blk = rel.blocks[i]
                 plans.append(TaskPlan(i, cached=blk, preferred=(blk.host,), executor=blk.executor,
                                       cluster=(hashed, i, i + 1) if hashed else None))
+        elif local is not None:  # ParallelCollectionRDD: a slice of the pickled batches per partition, no preference
+            for i, n in enumerate(local.slices(self.default_parallelism)):
+                plans.append(TaskPlan(i, local_rows=n))
         else:
             exs = [self.exchanges[s.exchange] for s in shuffle_srcs]
             read = next((s.read for s in shuffle_srcs if s.read is not None), None)
@@ -1791,6 +1901,8 @@ class AppRun:
             top_id, top_name = stage.top_scope
             p["spark.rdd.scope"] = f'{{"id":"{top_id}","name":"{top_name}"}}'
             p["spark.rdd.scope.noOverride"] = "true"
+        if q.action in callsites.PYTHON_CALLSITE_ACTIONS:  # SCCallSiteSync sets it around the Py4J call
+            p["callSite.short"] = self.callsite(q)[0]
         p["spark.job.description"] = q.description
         p["spark.sql.execution.root.id"] = str(qi)
         p["spark.sql.execution.id"] = str(qi)
@@ -1854,6 +1966,40 @@ class AppRun:
         if not self.ess_enabled and st.spec.shuffle_inputs:
             self._check_fetches(st, a, rec)
         return res.duration_ms
+
+    def _on_result(self, st: StageRecord, a: Launch) -> int | None:
+        """The StatusUpdate of a collect's task (`TaskResultGetter.enqueueSuccessfulTask`): every result counts
+        against spark.driver.maxResultSize; an indirect one waits for a free getter thread, which posts
+        TaskGettingResult and fetches the block from the executor's BlockManager (opening a connection to it the
+        first time). Returns when the fetch ends (the task's Finish Time), or None for a direct result."""
+        rec = self.task_records[a.task_id]
+        res = rec.result
+        size = res.metrics.result_size
+        total = self.result_totals.get(st.stage_id, 0) + size
+        self.result_totals[st.stage_id] = total
+        limit = self.conf_bytes("spark.driver.maxResultSize", cal.MAX_RESULT_SIZE_BYTES)  # 0: no limit
+        if 0 < limit < total:
+            raise NotImplementedError(
+                f"stage {st.stage_id}: the results' total ({total:,} bytes) passes spark.driver.maxResultSize; the "
+                "job's abort is not modelled")
+        if not res.indirect:
+            return None
+        r = self.result_rng
+        now = self.sim.now
+        k = min(range(len(self.result_getters)), key=lambda i: (self.result_getters[i], i))
+        start = max(now, self.result_getters[k])
+        ms = r.uniform(*cal.RESULT_FETCH_FIXED_MS) + size / (cal.RESULT_FETCH_MBPS * MiB) * 1e3
+        eid = a.executor.id
+        if eid not in self.result_peers:
+            connect = r.randint(*cal.RESULT_FETCH_CONNECT_MS)
+            self.result_peers[eid] = (start, connect)
+            ms += connect
+        end = start + max(1, int(ms))
+        self.result_getters[k] = end
+        rec.getting_result = start
+        rec.finish = end
+        self._record("task_getting_result", rec, t=start)
+        return end
 
     def _on_fail(self, st: StageRecord, a: Launch) -> None:
         """The task's executor was lost (TaskSetManager.executorLost → handleFailedTask)."""
@@ -2073,6 +2219,17 @@ def partition_matches(filters: list, schema: list, rel_dir: str) -> bool:
     values = dict(seg.split("=", 1) for seg in rel_dir.split("/"))
     bound = {a.expr_id: values.get(a.name) for a in schema}
     return all(eval_predicate(f, bound) for f in filters)
+
+
+def _local_rows(root) -> LLocalRows | None:
+    """The createDataFrame rows a query reads, if any."""
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, LLocalRows):
+            return n
+        stack.extend(n.children)
+    return None
 
 
 def _scans(plan) -> list:

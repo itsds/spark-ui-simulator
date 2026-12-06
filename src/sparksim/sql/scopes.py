@@ -18,6 +18,9 @@ the order in which a stage's plan is executed:
     ShuffleQueryStage.execute         scope ShuffleQueryStage ── Exchange.execute: ShuffledRowRDD [Exchange] (a new id)
     BroadcastExchange.submitBroadcastJob  scope on the caller's thread; the child runs on a broadcast thread
     WriteFiles.executeWrite           scope WriteFiles ── child.execute() ── MapPartitionsRDD [WriteFiles]
+    RDDScan (Scan ExistingRDD)        a produce() scope; its WholeStageCodegen reads the existing RDD (no new RDD)
+    executeCollect                    getByteArrayRdd: MapPartitionsRDD [mapPartitionsInternal], then RDD.collect's
+                                      scope (the job's spark.rdd.scope)
     EvalPythonExec.doExecute          scope BatchEvalPython ── child.execute() ── 2 MapPartitionsRDDs (ref06)
     ProjectExec.doExecute             (a Project with a CodegenFallback expression) 1 MapPartitionsRDD
 
@@ -44,6 +47,7 @@ from .nodes import (
     InputAdapter,
     Project,
     QueryStage,
+    RDDScan,
     ShuffleExchange,
     Sort,
     SortMergeJoin,
@@ -161,6 +165,47 @@ class ScopeSimulator:
         self._run([main()])
         return out["w"]
 
+    def materialize_collect(self, plan: SparkPlan) -> StageLineage:
+        """`executeCollect` of a plan AQE left alone: `getByteArrayRdd` (`execute().mapPartitionsInternal`), then
+        `RDD.collect`, whose scope is the job's `spark.rdd.scope` (checked on 3.5.9, reference/local/
+        driver_bottleneck.txt: WholeStageCodegen, its produce() scopes, the scan's, mapPartitionsInternal, collect)."""
+        out: dict[str, StageLineage] = {}
+
+        def main():
+            child = yield from self._execute(plan)
+            s = yield ("scope", "mapPartitionsInternal")
+            r = yield ("rdd", RddNode("MapPartitionsRDD", (s, "mapPartitionsInternal"), [child]))
+            c = yield ("scope", "collect")
+            out["c"] = StageLineage(r, (c, "collect"))
+
+        self._run([main()])
+        return out["c"]
+
+    def materialize_local_rows(self) -> RddNode:
+        """The RDDs PySpark's `createDataFrame` builds from local rows (no Arrow), each with its own call site:
+        `readRDDFromFile` (a ParallelCollectionRDD of the pickled batches, scope `parallelize`), the PythonRDD of
+        `_to_java_object_rdd` (no scope), then `SerDeUtil.pythonToJava`, `toJavaArray` and
+        `applySchemaToPythonRDD` (checked on 3.5.9, reference/local/driver_bottleneck.txt)."""
+        chain = (("ParallelCollectionRDD", "parallelize", "readRDDFromFile at PythonRDD.scala:289"),
+                 ("PythonRDD", None, "RDD at PythonRDD.scala:53"),
+                 ("MapPartitionsRDD", "mapPartitions", "mapPartitions at SerDeUtil.scala:117"),
+                 ("MapPartitionsRDD", "map", "map at SerDeUtil.scala:69"),
+                 ("MapPartitionsRDD", "mapPartitions", "applySchemaToPythonRDD at NativeMethodAccessorImpl.java:0"))
+        out: list[RddNode] = []
+
+        def main():
+            parent: list[RddNode] = []
+            for name, scope_name, callsite in chain:
+                scope = None
+                if scope_name is not None:
+                    scope = (yield ("scope", scope_name)), scope_name
+                r = yield ("rdd", RddNode(name, scope, parent, callsite=callsite))
+                parent = [r]
+            out.append(parent[0])
+
+        self._run([main()])
+        return out[0]
+
     def materialize_cache(self, plan: SparkPlan, relation) -> StageLineage:
         """`CachedRDDBuilder.buildBuffers`: the cached plan's final stage executes, then
         `convertInternalRowToCachedBatch` and the persisted RDD (`mapPartitionsInternal` each, named after the
@@ -266,6 +311,8 @@ class ScopeSimulator:
             return [(yield from self._execute(ia.children[0]))]
         if isinstance(n, InputAdapter):
             return [(yield from self._execute(n.children[0]))]
+        if isinstance(n, RDDScan):  # InputRDDCodegen over the existing RDD: no scope, no new RDD
+            return [n.rdd]
         if isinstance(n, SortMergeJoin):
             return [(yield from self._execute(n.children[0])), (yield from self._execute(n.children[1]))]
         raise TypeError(f"inputRDDs() of {n.node_name} is not modelled")

@@ -237,6 +237,24 @@ class Func(Expr):
         return f"{self.name}({', '.join(str(a) for a in self.args)})"
 
 
+@dataclass(eq=False)
+class Template(Expr):
+    """An expression this module has no class for (`CASE WHEN`, `least`, ...), printed from a format string over
+    its children (`{0}`, `{1}`, ...) exactly as Catalyst prints it: `CASE WHEN {0} THEN 4 ELSE 1 END`."""
+
+    fmt: str
+    args: tuple = ()
+    dtype: str = "string"
+    avg_bytes: float = 0.0
+    nullable: bool = True
+
+    def children(self):
+        return tuple(self.args)
+
+    def __str__(self) -> str:
+        return self.fmt.format(*self.args)
+
+
 # PythonEvalType
 SQL_BATCHED_UDF, SQL_ARROW_BATCHED_UDF, SQL_SCALAR_PANDAS_UDF = 100, 101, 200
 
@@ -344,7 +362,7 @@ def with_children(e: Expr, children: list[Expr]) -> Expr:
     if isinstance(e, Func):
         it = iter(children)
         return dataclasses.replace(e, args=tuple(next(it) if isinstance(a, Expr) else a for a in e.args))
-    if isinstance(e, PythonUDF):
+    if isinstance(e, (PythonUDF, Template)):
         return dataclasses.replace(e, args=tuple(children))
     raise TypeError(f"no rewrite for {type(e).__name__}")
 

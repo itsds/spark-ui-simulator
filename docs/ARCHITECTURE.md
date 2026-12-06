@@ -278,6 +278,16 @@ the task's run time, not to its Executor CPU Time. The first Python task on each
 (boot + init), later ones reuse one; the executor log gets a runner's `Times:` line per task. A Project with a
 `CodegenFallback` expression (`parse_url`) is not code-generated either.
 
+Driver-side work (Scenario 11, ADR-062, ADR-063): `df.to_pandas(...)` (an `LCollect`) and a write over
+`spark.create_dataframe(...)` (an `LLocalRows`) run as `sql.aqe.StaticExecution`s, since a plan with no exchange
+isn't adaptive (one plan, no update). A collect's tasks end in a `ResultSink(collect=True)` whose result bytes grow
+with their rows; a result above 1 MiB is indirect: the TaskScheduler frees the core at the StatusUpdate and one of
+four getter threads (`AppRun._on_result`) fetches it, posting TaskGettingResult. Every result counts against
+`spark.driver.maxResultSize`. Between queries the Python driver's work (`AppRun.driver_work`: toPandas'
+conversion, the script's own per-row work, `createDataFrame`) takes simulated time with no job running, so it shows
+only as a gap. `createDataFrame`'s tasks carry their pickled rows (`TaskResult.task_bytes`: launch serialization,
+deserialization, the driver's large-task WARN) and each one runs a Python worker.
+
 ## The portal and the one-command stack (built in Phase 7)
 
 ```
