@@ -1,0 +1,1044 @@
+A driver-bound step on Spark 3.5.9, local[4] (see the docstring).
+2,000,000 customers in 16 files; Python 3.11.18, pandas 2.2.3.
+
+== Timeline per variant and round (ms after t0, Python's clock and the event log's)
+
+A0:
+           0  Python: t0
+          68  SQL 3 start (A0 toPandas)
+         154  job 5 start (stages [5])
+       1,018  job 5 end
+       1,024  SQL 3 end
+       1,117  Python: collected
+      29,675  Python: scored
+      29,979  Python: tiered
+      30,534  Python: created
+      30,552  SQL 4 start (A0 write)
+      30,576  job 6 start (stages [6])
+      34,310  job 6 end
+      34,369  SQL 4 end
+      34,370  Python: written
+      34,438  job 7 start (stages [7])
+      34,466  job 7 end
+    decode (job end -> SQL end): 6 ms = 3 ns per row
+    toPandas after its SQL end: 93 ms = 46 ns per row
+    apply: 28,559 ms = 14,279 ns per row
+    tiers (vectorized): 303 ms = 152 ns per row
+    createDataFrame: 556 ms = 278 ns per row
+    write: Python call -> SQL start: 18 ms = 9 ns per row
+    write: SQL: 3,817 ms = 1,908 ns per row
+
+A1:
+           0  Python: t0
+          19  SQL 9 start (A1 toPandas)
+          39  job 15 start (stages [15])
+         674  job 15 end
+         678  SQL 9 end
+         754  Python: collected
+      29,033  Python: scored
+      29,322  Python: tiered
+      29,851  Python: created
+      29,865  SQL 10 start (A1 write)
+      29,883  job 16 start (stages [16])
+      32,731  job 16 end
+      32,803  SQL 10 end
+      32,804  Python: written
+      32,871  job 17 start (stages [17])
+      32,891  job 17 end
+    decode (job end -> SQL end): 4 ms = 2 ns per row
+    toPandas after its SQL end: 76 ms = 38 ns per row
+    apply: 28,278 ms = 14,139 ns per row
+    tiers (vectorized): 289 ms = 145 ns per row
+    createDataFrame: 529 ms = 265 ns per row
+    write: Python call -> SQL start: 14 ms = 7 ns per row
+    write: SQL: 2,938 ms = 1,469 ns per row
+
+N0:
+           0  Python: t0
+          71  SQL 6 start (N0 write)
+         141  job 10 start (stages [10])
+       1,086  job 10 end
+       1,099  SQL 6 end
+       1,100  Python: written
+       1,131  job 11 start (stages [11])
+       1,153  job 11 end
+    write: SQL 1,028 ms = 514 ns per row
+
+N1:
+           0  Python: t0
+          79  SQL 12 start (N1 write)
+         119  job 20 start (stages [20])
+         768  job 20 end
+         781  SQL 12 end
+         783  Python: written
+         813  job 21 start (stages [21])
+         840  job 21 end
+         895  job 22 start (stages [22])
+         915  job 22 end
+    write: SQL 702 ms = 351 ns per row
+
+R0:
+           0  Python: t0
+          57  SQL 1 start (R0 toPandas)
+         148  job 2 start (stages [2])
+       1,295  job 2 end
+       1,560  SQL 1 end
+      51,352  Python: collected
+      78,730  Python: scored
+      79,048  Python: tiered
+     117,645  Python: created
+     117,664  SQL 2 start (R0 write)
+     117,716  job 3 start (stages [3])
+     119,809  job 3 end
+     119,830  SQL 2 end
+     119,833  Python: written
+     119,908  job 4 start (stages [4])
+     119,951  job 4 end
+    decode (job end -> SQL end): 265 ms = 132 ns per row
+    toPandas after its SQL end: 49,792 ms = 24,896 ns per row
+    apply: 27,378 ms = 13,689 ns per row
+    tiers (vectorized): 318 ms = 159 ns per row
+    createDataFrame: 38,596 ms = 19,298 ns per row
+    write: Python call -> SQL start: 20 ms = 10 ns per row
+    write: SQL: 2,166 ms = 1,083 ns per row
+
+R1:
+           0  Python: t0
+          15  SQL 7 start (R1 toPandas)
+          38  job 12 start (stages [12])
+         592  job 12 end
+         867  SQL 7 end
+      52,120  Python: collected
+      80,776  Python: scored
+      81,083  Python: tiered
+     119,635  Python: created
+     119,654  SQL 8 start (R1 write)
+     119,674  job 13 start (stages [13])
+     120,930  job 13 end
+     120,940  SQL 8 end
+     120,941  Python: written
+     121,003  job 14 start (stages [14])
+     121,025  job 14 end
+    decode (job end -> SQL end): 275 ms = 138 ns per row
+    toPandas after its SQL end: 51,253 ms = 25,626 ns per row
+    apply: 28,656 ms = 14,328 ns per row
+    tiers (vectorized): 308 ms = 154 ns per row
+    createDataFrame: 38,552 ms = 19,276 ns per row
+    write: Python call -> SQL start: 19 ms = 10 ns per row
+    write: SQL: 1,286 ms = 643 ns per row
+
+X0:
+           0  Python: t0
+          73  SQL 5 start (X0 write)
+         113  job 8 start (stages [8])
+       9,874  job 8 end
+       9,887  SQL 5 end
+       9,889  Python: written
+       9,922  job 9 start (stages [9])
+       9,944  job 9 end
+    write: SQL 9,814 ms = 4,907 ns per row
+
+X1:
+           0  Python: t0
+          37  SQL 11 start (X1 write)
+          70  job 18 start (stages [18])
+       9,227  job 18 end
+       9,241  SQL 11 end
+       9,242  Python: written
+       9,279  job 19 start (stages [19])
+       9,308  job 19 end
+    write: SQL 9,204 ms = 4,602 ns per row
+
+Median over the rounds (ns per row):
+  A: decode (job end -> SQL end) 2, toPandas after its SQL end 42, apply 14,209, tiers (vectorized) 148, createDataFrame 271, write: Python call -> SQL start 8, write: SQL 1,689
+  N: write: SQL 432
+  R: decode (job end -> SQL end) 135, toPandas after its SQL end 25,261, apply 14,009, tiers (vectorized) 156, createDataFrame 19,287, write: Python call -> SQL start 10, write: SQL 863
+  X: write: SQL 4,754
+
+R0 toPandas, job 2: stage 2 'toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170', 16 tasks
+  task   17: records read   125,000, result   3,551,791 B (28.41 B/row), getting result   87 ms (TaskGettingResult events: 1), run    592 ms, deserialize    16 ms, result ser 5 ms, GC 21 ms, output 0 rows / 0 B
+  task   18: records read   125,000, result   3,551,617 B (28.41 B/row), getting result  129 ms (TaskGettingResult events: 1), run    488 ms, deserialize    17 ms, result ser 6 ms, GC 21 ms, output 0 rows / 0 B
+  task   19: records read   125,000, result   3,550,372 B (28.40 B/row), getting result  171 ms (TaskGettingResult events: 1), run    471 ms, deserialize    18 ms, result ser 3 ms, GC 21 ms, output 0 rows / 0 B
+  task   20: records read   125,000, result   3,551,328 B (28.41 B/row), getting result  255 ms (TaskGettingResult events: 1), run    419 ms, deserialize    14 ms, result ser 5 ms, GC 21 ms, output 0 rows / 0 B
+  task   21: records read   125,000, result   3,554,031 B (28.43 B/row), getting result   57 ms (TaskGettingResult events: 1), run    196 ms, deserialize     2 ms, result ser 4 ms, GC 0 ms, output 0 rows / 0 B
+  task   22: records read   125,000, result   3,552,872 B (28.42 B/row), getting result   59 ms (TaskGettingResult events: 1), run    176 ms, deserialize     3 ms, result ser 3 ms, GC 0 ms, output 0 rows / 0 B
+  task   23: records read   125,000, result   3,550,128 B (28.40 B/row), getting result   21 ms (TaskGettingResult events: 1), run    222 ms, deserialize     1 ms, result ser 2 ms, GC 0 ms, output 0 rows / 0 B
+  task   24: records read   125,000, result   3,551,634 B (28.41 B/row), getting result   77 ms (TaskGettingResult events: 1), run    143 ms, deserialize    11 ms, result ser 2 ms, GC 0 ms, output 0 rows / 0 B
+  task   25: records read   125,000, result   3,551,685 B (28.41 B/row), getting result   61 ms (TaskGettingResult events: 1), run     87 ms, deserialize     1 ms, result ser 2 ms, GC 0 ms, output 0 rows / 0 B
+  task   26: records read   125,000, result   3,553,014 B (28.42 B/row), getting result   20 ms (TaskGettingResult events: 1), run    231 ms, deserialize     1 ms, result ser 1 ms, GC 26 ms, output 0 rows / 0 B
+  task   27: records read   125,000, result   3,554,218 B (28.43 B/row), getting result   27 ms (TaskGettingResult events: 1), run    207 ms, deserialize     4 ms, result ser 1 ms, GC 26 ms, output 0 rows / 0 B
+  task   28: records read   125,000, result   3,550,726 B (28.41 B/row), getting result   25 ms (TaskGettingResult events: 1), run    217 ms, deserialize     1 ms, result ser 1 ms, GC 26 ms, output 0 rows / 0 B
+  task   29: records read   125,000, result   3,547,599 B (28.38 B/row), getting result   21 ms (TaskGettingResult events: 1), run    115 ms, deserialize     1 ms, result ser 1 ms, GC 26 ms, output 0 rows / 0 B
+  task   30: records read   125,000, result   3,549,798 B (28.40 B/row), getting result   27 ms (TaskGettingResult events: 1), run     79 ms, deserialize     3 ms, result ser 1 ms, GC 0 ms, output 0 rows / 0 B
+  task   31: records read   125,000, result   3,550,235 B (28.40 B/row), getting result   15 ms (TaskGettingResult events: 1), run    117 ms, deserialize     5 ms, result ser 1 ms, GC 0 ms, output 0 rows / 0 B
+  task   32: records read   125,000, result   3,548,784 B (28.39 B/row), getting result   12 ms (TaskGettingResult events: 1), run    114 ms, deserialize     2 ms, result ser 1 ms, GC 0 ms, output 0 rows / 0 B
+  total: 2,000,000 rows, 56,819,832 B of results (28.41 B/row)
+  RDDs: [6] FileScanRDD (scope Scan parquet , call site toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, 16 partitions); [7] MapPartitionsRDD (scope Scan parquet , call site toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, 16 partitions); [8] MapPartitionsRDD (scope WholeStageCodegen (1), call site toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, 16 partitions); [9] MapPartitionsRDD (scope mapPartitionsInternal, call site toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, 16 partitions)
+
+R0 write, job 3: stage 3 'parquet at NativeMethodAccessorImpl.java:0', 4 tasks
+  task   33: records read         0, result       2,918 B, getting result    0 ms (TaskGettingResult events: 0), run  1,943 ms, deserialize    46 ms, result ser 0 ms, GC 32 ms, output 499,712 rows / 4,511,074 B
+  task   34: records read         0, result       2,918 B, getting result    0 ms (TaskGettingResult events: 0), run  1,932 ms, deserialize    44 ms, result ser 0 ms, GC 32 ms, output 500,736 rows / 4,522,651 B
+  task   35: records read         0, result       2,918 B, getting result    0 ms (TaskGettingResult events: 0), run  1,853 ms, deserialize    55 ms, result ser 0 ms, GC 32 ms, output 499,712 rows / 4,512,154 B
+  task   36: records read         0, result       2,918 B, getting result    0 ms (TaskGettingResult events: 0), run  1,856 ms, deserialize    46 ms, result ser 0 ms, GC 32 ms, output 499,840 rows / 4,511,994 B
+  RDDs: [10] ParallelCollectionRDD (scope parallelize, call site readRDDFromFile at PythonRDD.scala:289, 4 partitions); [11] PythonRDD (scope -, call site RDD at PythonRDD.scala:53, 4 partitions); [12] MapPartitionsRDD (scope mapPartitions, call site mapPartitions at SerDeUtil.scala:117, 4 partitions); [13] MapPartitionsRDD (scope map, call site map at SerDeUtil.scala:69, 4 partitions); [14] MapPartitionsRDD (scope mapPartitions, call site applySchemaToPythonRDD at NativeMethodAccessorImpl.java:0, 4 partitions); [15] MapPartitionsRDD (scope WholeStageCodegen (1), call site parquet at NativeMethodAccessorImpl.java:0, 4 partitions); [16] MapPartitionsRDD (scope WriteFiles, call site parquet at NativeMethodAccessorImpl.java:0, 4 partitions)
+
+R0 write, job 4: stage 4 'parquet at NativeMethodAccessorImpl.java:0', 1 tasks
+  task   37: records read         0, result       1,883 B, getting result    0 ms (TaskGettingResult events: 0), run      4 ms, deserialize    12 ms, result ser 0 ms, GC 0 ms, output 0 rows / 0 B
+  RDDs: [17] ParallelCollectionRDD (scope parallelize, call site parquet at NativeMethodAccessorImpl.java:0, 1 partitions); [18] MapPartitionsRDD (scope mapPartitions, call site parquet at NativeMethodAccessorImpl.java:0, 1 partitions)
+
+A0 toPandas, job 5: stage 5 'toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170', 16 tasks
+  task   38: records read   125,000, result   5,109,373 B (40.87 B/row), getting result   57 ms (TaskGettingResult events: 1), run    311 ms, deserialize    11 ms, result ser 2 ms, GC 0 ms, output 0 rows / 0 B
+  task   39: records read   125,000, result   5,109,373 B (40.87 B/row), getting result   31 ms (TaskGettingResult events: 1), run    298 ms, deserialize     7 ms, result ser 15 ms, GC 0 ms, output 0 rows / 0 B
+  task   40: records read   125,000, result   5,109,373 B (40.87 B/row), getting result   36 ms (TaskGettingResult events: 1), run    295 ms, deserialize     7 ms, result ser 4 ms, GC 0 ms, output 0 rows / 0 B
+  task   41: records read   125,000, result   5,109,373 B (40.87 B/row), getting result   41 ms (TaskGettingResult events: 1), run    284 ms, deserialize    12 ms, result ser 5 ms, GC 0 ms, output 0 rows / 0 B
+  task   42: records read   125,000, result   5,109,373 B (40.87 B/row), getting result   28 ms (TaskGettingResult events: 1), run     68 ms, deserialize     1 ms, result ser 1 ms, GC 0 ms, output 0 rows / 0 B
+  task   43: records read   125,000, result   5,109,373 B (40.87 B/row), getting result   59 ms (TaskGettingResult events: 1), run     84 ms, deserialize     1 ms, result ser 1 ms, GC 0 ms, output 0 rows / 0 B
+  task   44: records read   125,000, result   5,109,416 B (40.88 B/row), getting result   27 ms (TaskGettingResult events: 1), run    152 ms, deserialize     1 ms, result ser 1 ms, GC 24 ms, output 0 rows / 0 B
+  task   45: records read   125,000, result   5,109,416 B (40.88 B/row), getting result   27 ms (TaskGettingResult events: 1), run    161 ms, deserialize     1 ms, result ser 1 ms, GC 24 ms, output 0 rows / 0 B
+  task   46: records read   125,000, result   5,109,416 B (40.88 B/row), getting result   78 ms (TaskGettingResult events: 1), run    189 ms, deserialize     1 ms, result ser 9 ms, GC 24 ms, output 0 rows / 0 B
+  task   47: records read   125,000, result   5,109,416 B (40.88 B/row), getting result   32 ms (TaskGettingResult events: 1), run    121 ms, deserialize     1 ms, result ser 1 ms, GC 24 ms, output 0 rows / 0 B
+  task   48: records read   125,000, result   5,109,373 B (40.87 B/row), getting result   55 ms (TaskGettingResult events: 1), run     66 ms, deserialize     3 ms, result ser 1 ms, GC 0 ms, output 0 rows / 0 B
+  task   49: records read   125,000, result   5,109,373 B (40.87 B/row), getting result  101 ms (TaskGettingResult events: 1), run     76 ms, deserialize     4 ms, result ser 1 ms, GC 0 ms, output 0 rows / 0 B
+  task   50: records read   125,000, result   5,109,416 B (40.88 B/row), getting result   36 ms (TaskGettingResult events: 1), run    171 ms, deserialize     1 ms, result ser 1 ms, GC 23 ms, output 0 rows / 0 B
+  task   51: records read   125,000, result   5,109,416 B (40.88 B/row), getting result   39 ms (TaskGettingResult events: 1), run    117 ms, deserialize     1 ms, result ser 1 ms, GC 23 ms, output 0 rows / 0 B
+  task   52: records read   125,000, result   5,109,416 B (40.88 B/row), getting result   21 ms (TaskGettingResult events: 1), run    213 ms, deserialize     1 ms, result ser 4 ms, GC 23 ms, output 0 rows / 0 B
+  task   53: records read   125,000, result   5,109,416 B (40.88 B/row), getting result   25 ms (TaskGettingResult events: 1), run    155 ms, deserialize     1 ms, result ser 2 ms, GC 23 ms, output 0 rows / 0 B
+  total: 2,000,000 rows, 81,750,312 B of results (40.88 B/row)
+  RDDs: [19] FileScanRDD (scope Scan parquet , call site toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, 16 partitions); [20] MapPartitionsRDD (scope Scan parquet , call site toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, 16 partitions); [21] MapPartitionsRDD (scope WholeStageCodegen (1), call site toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, 16 partitions); [22] MapPartitionsRDD (scope mapPartitionsInternal, call site toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, 16 partitions)
+
+A0 write, job 6: stage 6 'parquet at NativeMethodAccessorImpl.java:0', 200 tasks
+  task   54: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run    139 ms, deserialize    27 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,415 B
+  task   55: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run    119 ms, deserialize    45 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,005 B
+  task   56: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run    108 ms, deserialize    36 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,045 B
+  task   57: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run    130 ms, deserialize    41 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,997 B
+  task   58: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     31 ms, deserialize    24 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 97,390 B
+  task   59: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     73 ms, deserialize    34 ms, result ser 0 ms, GC 25 ms, output 10,000 rows / 96,245 B
+  task   60: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     72 ms, deserialize    20 ms, result ser 0 ms, GC 25 ms, output 10,000 rows / 94,964 B
+  task   61: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     71 ms, deserialize    32 ms, result ser 0 ms, GC 25 ms, output 10,000 rows / 95,117 B
+  task   62: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     51 ms, deserialize    35 ms, result ser 0 ms, GC 25 ms, output 10,000 rows / 95,534 B
+  task   63: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     50 ms, deserialize    41 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,618 B
+  task   64: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    27 ms, result ser 1 ms, GC 0 ms, output 10,000 rows / 97,002 B
+  task   65: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     55 ms, deserialize    29 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,812 B
+  task   66: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,609 B
+  task   67: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    33 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,981 B
+  task   68: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     60 ms, deserialize    29 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,555 B
+  task   69: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     42 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,705 B
+  task   70: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     45 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,663 B
+  task   71: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     45 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,133 B
+  task   72: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     48 ms, deserialize    30 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,174 B
+  task   73: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     47 ms, deserialize    23 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,097 B
+  task   74: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    26 ms, result ser 1 ms, GC 0 ms, output 10,000 rows / 95,025 B
+  task   75: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     46 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,353 B
+  task   76: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     53 ms, deserialize    29 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,932 B
+  task   77: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     50 ms, deserialize    29 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,008 B
+  task   78: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     55 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,067 B
+  task   79: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     43 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,337 B
+  task   80: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     55 ms, deserialize    15 ms, result ser 0 ms, GC 5 ms, output 10,000 rows / 94,864 B
+  task   81: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     50 ms, deserialize    17 ms, result ser 0 ms, GC 5 ms, output 10,000 rows / 95,393 B
+  task   82: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     52 ms, deserialize    29 ms, result ser 0 ms, GC 5 ms, output 10,000 rows / 95,089 B
+  task   83: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    32 ms, result ser 0 ms, GC 5 ms, output 10,000 rows / 94,653 B
+  task   84: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     52 ms, deserialize    27 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,005 B
+  task   85: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     38 ms, deserialize    25 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,082 B
+  task   86: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     54 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,084 B
+  task   87: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     45 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,938 B
+  task   88: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,403 B
+  task   89: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     54 ms, deserialize    36 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,103 B
+  task   90: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     54 ms, deserialize    23 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,850 B
+  task   91: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     39 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,677 B
+  task   92: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     41 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,217 B
+  task   93: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     46 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,929 B
+  task   94: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    30 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,944 B
+  task   95: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     68 ms, deserialize    25 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,345 B
+  task   96: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     93 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,083 B
+  task   97: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     53 ms, deserialize    68 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,010 B
+  task   98: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     52 ms, deserialize    49 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,464 B
+  task   99: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     39 ms, deserialize    23 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,931 B
+  task  100: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,801 B
+  task  101: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     61 ms, deserialize    20 ms, result ser 0 ms, GC 9 ms, output 10,000 rows / 95,341 B
+  task  102: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     56 ms, deserialize    21 ms, result ser 0 ms, GC 9 ms, output 10,000 rows / 95,227 B
+  task  103: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     54 ms, deserialize    22 ms, result ser 0 ms, GC 9 ms, output 10,000 rows / 95,375 B
+  task  104: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     41 ms, deserialize    19 ms, result ser 0 ms, GC 9 ms, output 10,000 rows / 96,236 B
+  task  105: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     56 ms, deserialize    23 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,035 B
+  task  106: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,362 B
+  task  107: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     55 ms, deserialize    24 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,620 B
+  task  108: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     85 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,148 B
+  task  109: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     76 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,834 B
+  task  110: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    59 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,424 B
+  task  111: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     48 ms, deserialize    47 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,936 B
+  task  112: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,717 B
+  task  113: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,081 B
+  task  114: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     58 ms, deserialize    23 ms, result ser 1 ms, GC 0 ms, output 10,000 rows / 96,123 B
+  task  115: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    21 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,236 B
+  task  116: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     52 ms, deserialize    29 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,968 B
+  task  117: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     37 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,618 B
+  task  118: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    25 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,801 B
+  task  119: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     50 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,268 B
+  task  120: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,436 B
+  task  121: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     31 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,335 B
+  task  122: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     38 ms, deserialize    35 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,310 B
+  task  123: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     41 ms, deserialize    21 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,993 B
+  task  124: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     58 ms, deserialize    30 ms, result ser 0 ms, GC 6 ms, output 10,000 rows / 95,235 B
+  task  125: records read         0, result       2,527 B, getting result    0 ms (TaskGettingResult events: 0), run     39 ms, deserialize    18 ms, result ser 6 ms, GC 6 ms, output 10,000 rows / 95,047 B
+  task  126: records read         0, result       2,527 B, getting result    0 ms (TaskGettingResult events: 0), run     55 ms, deserialize    42 ms, result ser 3 ms, GC 17 ms, output 10,000 rows / 94,674 B
+  task  127: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     61 ms, deserialize    34 ms, result ser 0 ms, GC 17 ms, output 10,000 rows / 95,756 B
+  task  128: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     42 ms, deserialize    39 ms, result ser 0 ms, GC 11 ms, output 10,000 rows / 95,507 B
+  task  129: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     51 ms, deserialize    37 ms, result ser 0 ms, GC 11 ms, output 10,000 rows / 94,745 B
+  task  130: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     26 ms, deserialize    40 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,958 B
+  task  131: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     51 ms, deserialize    28 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,754 B
+  task  132: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     58 ms, deserialize    40 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,778 B
+  task  133: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     46 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,613 B
+  task  134: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    21 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,867 B
+  task  135: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     31 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,457 B
+  task  136: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     54 ms, deserialize    24 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,716 B
+  task  137: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     52 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,910 B
+  task  138: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     38 ms, deserialize    13 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,008 B
+  task  139: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,726 B
+  task  140: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     38 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,679 B
+  task  141: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    24 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,062 B
+  task  142: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     52 ms, deserialize    27 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,859 B
+  task  143: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     41 ms, deserialize    21 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,295 B
+  task  144: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,407 B
+  task  145: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     43 ms, deserialize    28 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,858 B
+  task  146: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,150 B
+  task  147: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     50 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,033 B
+  task  148: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,301 B
+  task  149: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     41 ms, deserialize    25 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,113 B
+  task  150: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     38 ms, deserialize    19 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,743 B
+  task  151: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     25 ms, deserialize    19 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,738 B
+  task  152: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     37 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,691 B
+  task  153: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     25 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,095 B
+  task  154: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,447 B
+  task  155: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,781 B
+  task  156: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     31 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,512 B
+  task  157: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     31 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,700 B
+  task  158: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     51 ms, deserialize    18 ms, result ser 0 ms, GC 11 ms, output 10,000 rows / 95,300 B
+  task  159: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     44 ms, deserialize    16 ms, result ser 0 ms, GC 11 ms, output 10,000 rows / 95,487 B
+  task  160: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     47 ms, deserialize    15 ms, result ser 0 ms, GC 11 ms, output 10,000 rows / 94,746 B
+  task  161: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     65 ms, deserialize    23 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,959 B
+  task  162: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     64 ms, deserialize    33 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,691 B
+  task  163: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    58 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,325 B
+  task  164: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     58 ms, deserialize    35 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,438 B
+  task  165: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     54 ms, deserialize    19 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,900 B
+  task  166: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     29 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,099 B
+  task  167: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     42 ms, deserialize    31 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,196 B
+  task  168: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,148 B
+  task  169: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     42 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,013 B
+  task  170: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     39 ms, deserialize    25 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,882 B
+  task  171: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,236 B
+  task  172: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     37 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,067 B
+  task  173: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     31 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,431 B
+  task  174: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     38 ms, deserialize    17 ms, result ser 2 ms, GC 0 ms, output 10,000 rows / 94,941 B
+  task  175: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     32 ms, deserialize    23 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,530 B
+  task  176: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,658 B
+  task  177: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,254 B
+  task  178: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     24 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,585 B
+  task  179: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     28 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,060 B
+  task  180: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,457 B
+  task  181: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     29 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,721 B
+  task  182: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     37 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,177 B
+  task  183: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    27 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,339 B
+  task  184: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,924 B
+  task  185: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     34 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,526 B
+  task  186: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,238 B
+  task  187: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     58 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,332 B
+  task  188: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     45 ms, deserialize    22 ms, result ser 1 ms, GC 0 ms, output 10,000 rows / 95,769 B
+  task  189: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    19 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,102 B
+  task  190: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     42 ms, deserialize    15 ms, result ser 0 ms, GC 4 ms, output 10,000 rows / 95,247 B
+  task  191: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     38 ms, deserialize    34 ms, result ser 0 ms, GC 12 ms, output 10,000 rows / 95,569 B
+  task  192: records read         0, result       2,527 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    37 ms, result ser 3 ms, GC 12 ms, output 10,000 rows / 95,832 B
+  task  193: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     52 ms, deserialize    28 ms, result ser 0 ms, GC 12 ms, output 10,000 rows / 95,000 B
+  task  194: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     30 ms, deserialize    17 ms, result ser 0 ms, GC 8 ms, output 10,000 rows / 95,947 B
+  task  195: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     47 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,351 B
+  task  196: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,059 B
+  task  197: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,159 B
+  task  198: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     54 ms, deserialize    19 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,115 B
+  task  199: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     37 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,664 B
+  task  200: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    29 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,935 B
+  task  201: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    13 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,367 B
+  task  202: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     26 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,953 B
+  task  203: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     50 ms, deserialize    27 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,098 B
+  task  204: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,341 B
+  task  205: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     55 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,712 B
+  task  206: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     45 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,382 B
+  task  207: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     38 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,277 B
+  task  208: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     71 ms, deserialize    30 ms, result ser 3 ms, GC 0 ms, output 10,000 rows / 95,297 B
+  task  209: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     55 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,095 B
+  task  210: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     71 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,891 B
+  task  211: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     53 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,891 B
+  task  212: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     43 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,052 B
+  task  213: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     42 ms, deserialize    29 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,878 B
+  task  214: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     39 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,674 B
+  task  215: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,508 B
+  task  216: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     39 ms, deserialize    27 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,421 B
+  task  217: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     24 ms, deserialize    24 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,126 B
+  task  218: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     29 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,208 B
+  task  219: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    19 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,887 B
+  task  220: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     32 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,950 B
+  task  221: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    24 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,593 B
+  task  222: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     29 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,825 B
+  task  223: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     29 ms, deserialize    22 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,844 B
+  task  224: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     45 ms, deserialize    24 ms, result ser 0 ms, GC 9 ms, output 10,000 rows / 94,628 B
+  task  225: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     34 ms, deserialize    25 ms, result ser 0 ms, GC 9 ms, output 10,000 rows / 97,530 B
+  task  226: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    19 ms, result ser 0 ms, GC 9 ms, output 10,000 rows / 94,786 B
+  task  227: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     44 ms, deserialize    37 ms, result ser 0 ms, GC 9 ms, output 10,000 rows / 95,555 B
+  task  228: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     36 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,538 B
+  task  229: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     45 ms, deserialize    36 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,290 B
+  task  230: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     44 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,084 B
+  task  231: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     57 ms, deserialize    23 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,856 B
+  task  232: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     42 ms, deserialize    43 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,186 B
+  task  233: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     37 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,766 B
+  task  234: records read         0, result       2,484 B, getting result    0 ms (TaskGettingResult events: 0), run     30 ms, deserialize    15 ms, result ser 7 ms, GC 0 ms, output 10,000 rows / 94,791 B
+  task  235: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     43 ms, deserialize    20 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,881 B
+  task  236: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     39 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,759 B
+  task  237: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     32 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,285 B
+  task  238: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     34 ms, deserialize    32 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,661 B
+  task  239: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     32 ms, deserialize    23 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,415 B
+  task  240: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     24 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,351 B
+  task  241: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     31 ms, deserialize    26 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,882 B
+  task  242: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     31 ms, deserialize    35 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,091 B
+  task  243: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     35 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,535 B
+  task  244: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     49 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,197 B
+  task  245: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     37 ms, deserialize    25 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 96,030 B
+  task  246: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    15 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,119 B
+  task  247: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     48 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,040 B
+  task  248: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     40 ms, deserialize    18 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,758 B
+  task  249: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     39 ms, deserialize    24 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,953 B
+  task  250: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     30 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 94,996 B
+  task  251: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     33 ms, deserialize    17 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,594 B
+  task  252: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     34 ms, deserialize    19 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,814 B
+  task  253: records read         0, result       2,441 B, getting result    0 ms (TaskGettingResult events: 0), run     21 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 10,000 rows / 95,194 B
+  RDDs: [23] ParallelCollectionRDD (scope parallelize, call site toDataFrame at NativeMethodAccessorImpl.java:0, 200 partitions); [24] arrow (scope mapPartitions, call site toDataFrame at NativeMethodAccessorImpl.java:0, 200 partitions); [25] MapPartitionsRDD (scope WholeStageCodegen (1), call site parquet at NativeMethodAccessorImpl.java:0, 200 partitions); [26] MapPartitionsRDD (scope WriteFiles, call site parquet at NativeMethodAccessorImpl.java:0, 200 partitions)
+
+A0 write, job 7: stage 7 'parquet at NativeMethodAccessorImpl.java:0', 1 tasks
+  task  254: records read         0, result       1,883 B, getting result    0 ms (TaskGettingResult events: 0), run      3 ms, deserialize     7 ms, result ser 0 ms, GC 0 ms, output 0 rows / 0 B
+  RDDs: [27] ParallelCollectionRDD (scope parallelize, call site parquet at NativeMethodAccessorImpl.java:0, 1 partitions); [28] MapPartitionsRDD (scope mapPartitions, call site parquet at NativeMethodAccessorImpl.java:0, 1 partitions)
+
+X0 write, job 8: stage 8 'parquet at NativeMethodAccessorImpl.java:0', 16 tasks
+  task  255: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  3,241 ms, deserialize    48 ms, result ser 0 ms, GC 60 ms, output 125,000 rows / 1,100,113 B
+  task  256: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,980 ms, deserialize    17 ms, result ser 0 ms, GC 49 ms, output 125,000 rows / 1,099,713 B
+  task  257: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,960 ms, deserialize    17 ms, result ser 0 ms, GC 49 ms, output 125,000 rows / 1,099,373 B
+  task  258: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  3,336 ms, deserialize    33 ms, result ser 0 ms, GC 60 ms, output 125,000 rows / 1,099,717 B
+  task  259: records read   125,000, result       3,493 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,206 ms, deserialize    37 ms, result ser 1 ms, GC 11 ms, output 125,000 rows / 1,100,407 B
+  task  260: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,226 ms, deserialize    29 ms, result ser 0 ms, GC 11 ms, output 125,000 rows / 1,100,236 B
+  task  261: records read   125,000, result       3,407 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,179 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,919 B
+  task  262: records read   125,000, result       3,407 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,076 ms, deserialize    27 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,909 B
+  task  263: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,028 ms, deserialize    30 ms, result ser 0 ms, GC 27 ms, output 125,000 rows / 1,099,720 B
+  task  264: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,063 ms, deserialize    23 ms, result ser 0 ms, GC 27 ms, output 125,000 rows / 1,099,480 B
+  task  265: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,139 ms, deserialize    18 ms, result ser 0 ms, GC 34 ms, output 125,000 rows / 1,100,542 B
+  task  266: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,146 ms, deserialize    46 ms, result ser 0 ms, GC 34 ms, output 125,000 rows / 1,099,801 B
+  task  267: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,179 ms, deserialize    34 ms, result ser 0 ms, GC 7 ms, output 125,000 rows / 1,099,360 B
+  task  268: records read   125,000, result       3,450 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,111 ms, deserialize    30 ms, result ser 0 ms, GC 7 ms, output 125,000 rows / 1,099,462 B
+  task  269: records read   125,000, result       3,407 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  2,071 ms, deserialize    21 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,378 B
+  task  270: records read   125,000, result       3,407 B (0.03 B/row), getting result    0 ms (TaskGettingResult events: 0), run  1,981 ms, deserialize    27 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,597 B
+  total: 2,000,000 rows, 55,071 B of results (0.03 B/row)
+  RDDs: [29] FileScanRDD (scope Scan parquet , call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions); [30] MapPartitionsRDD (scope Scan parquet , call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions); [31] MapPartitionsRDD (scope WholeStageCodegen (1), call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions); [32] MapPartitionsRDD (scope MapInPandas, call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions); [33] MapPartitionsRDD (scope WriteFiles, call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions)
+
+X0 write, job 9: stage 9 'parquet at NativeMethodAccessorImpl.java:0', 1 tasks
+  task  271: records read         0, result       1,883 B, getting result    0 ms (TaskGettingResult events: 0), run      2 ms, deserialize     6 ms, result ser 0 ms, GC 0 ms, output 0 rows / 0 B
+  RDDs: [34] ParallelCollectionRDD (scope parallelize, call site parquet at NativeMethodAccessorImpl.java:0, 1 partitions); [35] MapPartitionsRDD (scope mapPartitions, call site parquet at NativeMethodAccessorImpl.java:0, 1 partitions)
+
+N0 write, job 10: stage 10 'parquet at NativeMethodAccessorImpl.java:0', 16 tasks
+  task  272: records read   125,000, result       2,778 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    405 ms, deserialize    31 ms, result ser 0 ms, GC 21 ms, output 125,000 rows / 1,100,003 B
+  task  273: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    344 ms, deserialize    29 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,603 B
+  task  274: records read   125,000, result       2,778 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    413 ms, deserialize    27 ms, result ser 0 ms, GC 21 ms, output 125,000 rows / 1,099,270 B
+  task  275: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    316 ms, deserialize    28 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,606 B
+  task  276: records read   125,000, result       2,778 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    150 ms, deserialize    14 ms, result ser 0 ms, GC 21 ms, output 125,000 rows / 1,100,297 B
+  task  277: records read   125,000, result       2,778 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    156 ms, deserialize    36 ms, result ser 0 ms, GC 21 ms, output 125,000 rows / 1,100,125 B
+  task  278: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    137 ms, deserialize    21 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,809 B
+  task  279: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    153 ms, deserialize    21 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,800 B
+  task  280: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    129 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,610 B
+  task  281: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    126 ms, deserialize    28 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,369 B
+  task  282: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    139 ms, deserialize    24 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,100,432 B
+  task  283: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    138 ms, deserialize    16 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,691 B
+  task  284: records read   125,000, result       2,735 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    124 ms, deserialize    14 ms, result ser 0 ms, GC 0 ms, output 125,000 rows / 1,099,250 B
+  task  285: records read   125,000, result       2,778 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    124 ms, deserialize    13 ms, result ser 0 ms, GC 10 ms, output 125,000 rows / 1,099,353 B
+  task  286: records read   125,000, result       2,778 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    130 ms, deserialize    21 ms, result ser 0 ms, GC 10 ms, output 125,000 rows / 1,099,265 B
+  task  287: records read   125,000, result       2,778 B (0.02 B/row), getting result    0 ms (TaskGettingResult events: 0), run    130 ms, deserialize    14 ms, result ser 0 ms, GC 10 ms, output 125,000 rows / 1,099,487 B
+  total: 2,000,000 rows, 44,061 B of results (0.02 B/row)
+  RDDs: [36] FileScanRDD (scope Scan parquet , call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions); [37] MapPartitionsRDD (scope Scan parquet , call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions); [38] MapPartitionsRDD (scope WholeStageCodegen (1), call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions); [39] MapPartitionsRDD (scope WriteFiles, call site parquet at NativeMethodAccessorImpl.java:0, 16 partitions)
+
+N0 write, job 11: stage 11 'parquet at NativeMethodAccessorImpl.java:0', 1 tasks
+  task  288: records read         0, result       1,883 B, getting result    0 ms (TaskGettingResult events: 0), run      2 ms, deserialize     6 ms, result ser 0 ms, GC 0 ms, output 0 rows / 0 B
+  RDDs: [40] ParallelCollectionRDD (scope parallelize, call site parquet at NativeMethodAccessorImpl.java:0, 1 partitions); [41] MapPartitionsRDD (scope mapPartitions, call site parquet at NativeMethodAccessorImpl.java:0, 1 partitions)
+
+== Plans
+
+-- R0 toPandas: execution 1, initial plan
+== Physical Plan ==
+* Project (3)
++- * ColumnarToRow (2)
+   +- Scan parquet  (1)
+
+
+(1) Scan parquet 
+Output [6]: [customer_id#20L, events#21L, spend#22, first_seen#23, last_seen#24, dt#25]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10]
+ReadSchema: struct<customer_id:bigint,events:bigint,spend:double,first_seen:timestamp,last_seen:timestamp>
+
+(2) ColumnarToRow [codegen id : 1]
+Input [6]: [customer_id#20L, events#21L, spend#22, first_seen#23, last_seen#24, dt#25]
+
+(3) Project [codegen id : 1]
+Output [5]: [customer_id#20L, events#21L, spend#22, first_seen#23, last_seen#24]
+Input [6]: [customer_id#20L, events#21L, spend#22, first_seen#23, last_seen#24, dt#25]
+
+
+-- R0 toPandas: SparkPlanInfo (final), node: metrics
+   WholeStageCodegen (1): duration (timing)
+     Project: 
+       ColumnarToRow: number of output rows (sum), number of input batches (sum)
+         InputAdapter: 
+           Scan parquet : number of files read (sum), scan time (timing), dynamic partition pruning time (timing), metadata time (timing), size of files read (size), number of output rows (sum), number of partitions read (sum)
+
+-- R0 write: execution 2, initial plan
+== Physical Plan ==
+Execute InsertIntoHadoopFsRelationCommand (3)
++- WriteFiles (2)
+   +- * Scan ExistingRDD (1)
+
+
+(1) Scan ExistingRDD [codegen id : 1]
+Output [5]: [customer_id#38L, events#39L, spend#40, score#41L, tier#42]
+Arguments: [customer_id#38L, events#39L, spend#40, score#41L, tier#42], MapPartitionsRDD[14] at applySchemaToPythonRDD at NativeMethodAccessorImpl.java:0, ExistingRDD, UnknownPartitioning(0)
+
+(2) WriteFiles
+Input [5]: [customer_id#38L, events#39L, spend#40, score#41L, tier#42]
+
+(3) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/home/user/spark-ui-simulator/build/driver_bottleneck/out/R0, false, Parquet, [path=/home/user/spark-ui-simulator/build/driver_bottleneck/out/R0], Overwrite, [customer_id, events, spend, score, tier]
+
+
+-- R0 write: SparkPlanInfo (final), node: metrics
+   Execute InsertIntoHadoopFsRelationCommand: task commit time (timing), number of written files (sum), job commit time (timing), number of output rows (sum), number of dynamic part (sum), written output (size)
+     WriteFiles: 
+       WholeStageCodegen (1): duration (timing)
+         Scan ExistingRDD: number of output rows (sum)
+
+-- A0 toPandas: execution 3, initial plan
+== Physical Plan ==
+* Project (3)
++- * ColumnarToRow (2)
+   +- Scan parquet  (1)
+
+
+(1) Scan parquet 
+Output [6]: [customer_id#53L, events#54L, spend#55, first_seen#56, last_seen#57, dt#58]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10]
+ReadSchema: struct<customer_id:bigint,events:bigint,spend:double,first_seen:timestamp,last_seen:timestamp>
+
+(2) ColumnarToRow [codegen id : 1]
+Input [6]: [customer_id#53L, events#54L, spend#55, first_seen#56, last_seen#57, dt#58]
+
+(3) Project [codegen id : 1]
+Output [5]: [customer_id#53L, events#54L, spend#55, first_seen#56, last_seen#57]
+Input [6]: [customer_id#53L, events#54L, spend#55, first_seen#56, last_seen#57, dt#58]
+
+
+-- A0 toPandas: SparkPlanInfo (final), node: metrics
+   WholeStageCodegen (1): duration (timing)
+     Project: 
+       ColumnarToRow: number of output rows (sum), number of input batches (sum)
+         InputAdapter: 
+           Scan parquet : number of files read (sum), scan time (timing), dynamic partition pruning time (timing), metadata time (timing), size of files read (size), number of output rows (sum), number of partitions read (sum)
+
+-- A0 write: execution 4, initial plan
+== Physical Plan ==
+Execute InsertIntoHadoopFsRelationCommand (3)
++- WriteFiles (2)
+   +- * Scan ExistingRDD arrow (1)
+
+
+(1) Scan ExistingRDD arrow [codegen id : 1]
+Output [5]: [customer_id#76L, events#77L, spend#78, score#79L, tier#80]
+Arguments: [customer_id#76L, events#77L, spend#78, score#79L, tier#80], arrow MapPartitionsRDD[24] at toDataFrame at NativeMethodAccessorImpl.java:0, ExistingRDD, UnknownPartitioning(0)
+
+(2) WriteFiles
+Input [5]: [customer_id#76L, events#77L, spend#78, score#79L, tier#80]
+
+(3) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/home/user/spark-ui-simulator/build/driver_bottleneck/out/A0, false, Parquet, [path=/home/user/spark-ui-simulator/build/driver_bottleneck/out/A0], Overwrite, [customer_id, events, spend, score, tier]
+
+
+-- A0 write: SparkPlanInfo (final), node: metrics
+   Execute InsertIntoHadoopFsRelationCommand: task commit time (timing), number of written files (sum), job commit time (timing), number of output rows (sum), number of dynamic part (sum), written output (size)
+     WriteFiles: 
+       WholeStageCodegen (1): duration (timing)
+         Scan ExistingRDD arrow: number of output rows (sum)
+
+-- X0 write: execution 5, initial plan
+== Physical Plan ==
+Execute InsertIntoHadoopFsRelationCommand (6)
++- WriteFiles (5)
+   +- MapInPandas (4)
+      +- * Project (3)
+         +- * ColumnarToRow (2)
+            +- Scan parquet  (1)
+
+
+(1) Scan parquet 
+Output [6]: [customer_id#91L, events#92L, spend#93, first_seen#94, last_seen#95, dt#96]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10]
+ReadSchema: struct<customer_id:bigint,events:bigint,spend:double,first_seen:timestamp,last_seen:timestamp>
+
+(2) ColumnarToRow [codegen id : 1]
+Input [6]: [customer_id#91L, events#92L, spend#93, first_seen#94, last_seen#95, dt#96]
+
+(3) Project [codegen id : 1]
+Output [5]: [customer_id#91L, events#92L, spend#93, first_seen#94, last_seen#95]
+Input [6]: [customer_id#91L, events#92L, spend#93, first_seen#94, last_seen#95, dt#96]
+
+(4) MapInPandas
+Input [5]: [customer_id#91L, events#92L, spend#93, first_seen#94, last_seen#95]
+Arguments: score_batches(customer_id#91L, events#92L, spend#93, first_seen#94, last_seen#95)#109, [customer_id#110L, events#111L, spend#112, score#113L, tier#114], false
+
+(5) WriteFiles
+Input [5]: [customer_id#110L, events#111L, spend#112, score#113L, tier#114]
+
+(6) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/home/user/spark-ui-simulator/build/driver_bottleneck/out/X0, false, Parquet, [path=/home/user/spark-ui-simulator/build/driver_bottleneck/out/X0], Overwrite, [customer_id, events, spend, score, tier]
+
+
+-- X0 write: SparkPlanInfo (final), node: metrics
+   Execute InsertIntoHadoopFsRelationCommand: task commit time (timing), number of written files (sum), job commit time (timing), number of output rows (sum), number of dynamic part (sum), written output (size)
+     WriteFiles: 
+       MapInPandas: data sent to Python workers (size), data returned from Python workers (size), number of output rows (sum)
+         WholeStageCodegen (1): duration (timing)
+           Project: 
+             ColumnarToRow: number of output rows (sum), number of input batches (sum)
+               InputAdapter: 
+                 Scan parquet : number of files read (sum), scan time (timing), dynamic partition pruning time (timing), metadata time (timing), size of files read (size), number of output rows (sum), number of partitions read (sum)
+
+-- N0 write: execution 6, initial plan
+== Physical Plan ==
+Execute InsertIntoHadoopFsRelationCommand (5)
++- WriteFiles (4)
+   +- * Project (3)
+      +- * ColumnarToRow (2)
+         +- Scan parquet  (1)
+
+
+(1) Scan parquet 
+Output [5]: [customer_id#125L, events#126L, spend#127, last_seen#129, dt#130]
+Batched: true
+Location: InMemoryFileIndex [file:/home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10]
+ReadSchema: struct<customer_id:bigint,events:bigint,spend:double,last_seen:timestamp>
+
+(2) ColumnarToRow [codegen id : 1]
+Input [5]: [customer_id#125L, events#126L, spend#127, last_seen#129, dt#130]
+
+(3) Project [codegen id : 1]
+Output [5]: [customer_id#125L, events#126L, spend#127, cast(least(10, ((CASE WHEN (events#126L >= 100) THEN 4 WHEN (events#126L >= 25) THEN 3 WHEN (events#126L >= 5) THEN 2 ELSE 1 END + CASE WHEN (spend#127 >= 250.0) THEN 4 WHEN (spend#127 >= 50.0) THEN 3 WHEN (spend#127 > 0.0) THEN 2 ELSE 0 END) + CASE WHEN ((cast((1796947200 - cast(last_seen#129 as bigint)) as double) / 3600.0) <= 3.0) THEN 2 WHEN ((cast((1796947200 - cast(last_seen#129 as bigint)) as double) / 3600.0) <= 12.0) THEN 1 ELSE 0 END)) as bigint) AS score#137L, CASE WHEN (least(10, ((CASE WHEN (events#126L >= 100) THEN 4 WHEN (events#126L >= 25) THEN 3 WHEN (events#126L >= 5) THEN 2 ELSE 1 END + CASE WHEN (spend#127 >= 250.0) THEN 4 WHEN (spend#127 >= 50.0) THEN 3 WHEN (spend#127 > 0.0) THEN 2 ELSE 0 END) + CASE WHEN ((cast((1796947200 - cast(last_seen#129 as bigint)) as double) / 3600.0) <= 3.0) THEN 2 WHEN ((cast((1796947200 - cast(last_seen#129 as bigint)) as double) / 3600.0) <= 12.0) THEN 1 ELSE 0 END)) <= 3) THEN dormant WHEN (least(10, ((CASE WHEN (events#126L >= 100) THEN 4 WHEN (events#126L >= 25) THEN 3 WHEN (events#126L >= 5) THEN 2 ELSE 1 END + CASE WHEN (spend#127 >= 250.0) THEN 4 WHEN (spend#127 >= 50.0) THEN 3 WHEN (spend#127 > 0.0) THEN 2 ELSE 0 END) + CASE WHEN ((cast((1796947200 - cast(last_seen#129 as bigint)) as double) / 3600.0) <= 3.0) THEN 2 WHEN ((cast((1796947200 - cast(last_seen#129 as bigint)) as double) / 3600.0) <= 12.0) THEN 1 ELSE 0 END)) <= 6) THEN casual WHEN (least(10, ((CASE WHEN (events#126L >= 100) THEN 4 WHEN (events#126L >= 25) THEN 3 WHEN (events#126L >= 5) THEN 2 ELSE 1 END + CASE WHEN (spend#127 >= 250.0) THEN 4 WHEN (spend#127 >= 50.0) THEN 3 WHEN (spend#127 > 0.0) THEN 2 ELSE 0 END) + CASE WHEN ((cast((1796947200 - cast(last_seen#129 as bigint)) as double) / 3600.0) <= 3.0) THEN 2 WHEN ((cast((1796947200 - cast(last_seen#129 as bigint)) as double) / 3600.0) <= 12.0) THEN 1 ELSE 0 END)) <= 8) THEN engaged ELSE champion END AS tier#138]
+Input [5]: [customer_id#125L, events#126L, spend#127, last_seen#129, dt#130]
+
+(4) WriteFiles
+Input [5]: [customer_id#125L, events#126L, spend#127, score#137L, tier#138]
+
+(5) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/home/user/spark-ui-simulator/build/driver_bottleneck/out/N0, false, Parquet, [path=/home/user/spark-ui-simulator/build/driver_bottleneck/out/N0], Overwrite, [customer_id, events, spend, score, tier]
+
+
+-- N0 write: SparkPlanInfo (final), node: metrics
+   Execute InsertIntoHadoopFsRelationCommand: task commit time (timing), number of written files (sum), job commit time (timing), number of output rows (sum), number of dynamic part (sum), written output (size)
+     WriteFiles: 
+       WholeStageCodegen (1): duration (timing)
+         Project: 
+           ColumnarToRow: number of output rows (sum), number of input batches (sum)
+             InputAdapter: 
+               Scan parquet : number of files read (sum), scan time (timing), dynamic partition pruning time (timing), metadata time (timing), size of files read (size), number of output rows (sum), number of partitions read (sum)
+
+== M: toPandas with spark.driver.maxResultSize=16m
+  {"Event": "SparkListenerJobStart", "Job ID": 0}
+  task 0: Success, result 1883 B, getting result 0, failed False, killed False
+  {"Event": "SparkListenerStageCompleted"}
+    stage 0 'parquet at NativeMethodAccessorImpl.java:0': (no failure)
+  {"Event": "SparkListenerJobEnd", "Job ID": 0, "Job Result": {"Result": "JobSucceeded"}}
+  {"Event": "SparkListenerJobStart", "Job ID": 1}
+  task 2: Success, result 3656298 B, getting result 1796522885910, failed False, killed False
+  task 3: Success, result 3654637 B, getting result 1796522886002, failed False, killed False
+  task 1: Success, result 3656597 B, getting result 1796522886043, failed False, killed False
+  {"Event": "SparkListenerStageCompleted"}
+    stage 1 'toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219': Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  {"Event": "SparkListenerJobEnd", "Job ID": 1, "Job Result": {"Result": "JobFailed", "Exception": {"Message": "Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)", "Stack Trace": [{"Declaring Class": "org.apache.spark.scheduler.DAGScheduler", "Method Name": "failJobAndIndependentStages", "File Name": "DAGScheduler.scala", "Line Number": 2898}, {"Declaring Class": "org.apache.spark.scheduler.DAGScheduler", "Method Name": "$anonfun$abortStage$2", "File Name": "DAGScheduler.scala", "Line Number": 2834}, {"De
+  task 4: Success, result 3653649 B, getting result 1796522886043, failed False, killed False
+  task 5: TaskKilled, result - B, getting result 0, failed False, killed True
+  task 6: TaskKilled, result - B, getting result 0, failed False, killed True
+  task 8: TaskKilled, result 0 B, getting result 0, failed False, killed True
+  task 7: TaskKilled, result 0 B, getting result 0, failed False, killed True
+  task 9: TaskKilled, result 0 B, getting result 0, failed False, killed True
+  {"Event": "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionEnd", "executionId": 15, "time": 1796522886270, "errorMessage": "Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)"}
+  Python: py4j.protocol.Py4JJavaError: An error occurred while calling o542.collectToPython.
+: org.apache.spark.SparkException: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+	at org.apache.spark.scheduler.DAGScheduler.failJobAndIndependentStages(DAGScheduler.scala:2898)
+	at org.apache.spark.scheduler.DAGScheduler.$anonfun$abortStage$2(DAGScheduler.scala:2834)
+	at org.apache.spark.scheduler.DAGScheduler.$anonfun$abortStage$2$adapted(DAGScheduler.scala:2833)
+	at scala.collection.mutable.ResizableArray.foreach(ResizableArray.scala:62)
+	at scala.collection.mutable.ResizableArray.foreach$(ResizableArray.scala:55)
+	at scala.collection.mutable.ArrayBuffer.foreach(ArrayBuffer.scala:49)
+	at org.apache.spark.scheduler.DAGScheduler.abortStage(DAGScheduler.scala:2833)
+	at org.apache.spark.scheduler.DAGScheduler.$anonfun$handleTaskSetFailed$1(DAGScheduler.scala:1253)
+	at org.apache.spark.scheduler.DAGScheduler.$anonfun$handleTaskSetFailed$1$adapted(DAGScheduler.scala:1253)
+	at scala.Option.foreach(Option.scala:407)
+	at org.apache.spark.scheduler.DAGScheduler.handleTaskSetFailed(DAGScheduler.scala:1253)
+	at org.apache.spark.scheduler.DAGSc
+
+== Check: R0's scores against N0's: 2,000,000 rows, 0 differ
+
+== Driver log (INFO), round 0 of R: 339 lines; kinds:
+     26 INFO TaskSetManager: Starting task N.N in stage N.N (TID N) (N.N.N.N, executor driver, partition N, PROCESS_LOCAL, N byt
+     26 INFO Executor: Running task N.N in stage N.N (TID N)
+     22 INFO TaskSetManager: Finished task N.N in stage N.N (TID N) in N ms on N.N.N.N (executor driver) (N/N)
+     20 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_acti
+     16 INFO MemoryStore: Block taskresult_N stored as bytes in memory (estimated size N.N MiB, free N.N GiB)
+     16 INFO BlockManagerInfo: Added taskresult_N in memory on N.N.N.N:N (size: N.N MiB, free: N.N GiB)
+     16 INFO Executor: Finished task N.N in stage N.N (TID N). N bytes result sent via BlockManager)
+     16 INFO BlockManagerInfo: Removed taskresult_N on N.N.N.N:N in memory (size: N.N MiB, free: N.N GiB)
+     10 INFO FileOutputCommitter: File Output Committer Algorithm version is N
+     10 INFO FileOutputCommitter: FileOutputCommitter skip cleanup _temporary folders under output directory:false, ignore clean
+      8 INFO CodecConfig: Compression: SNAPPY
+      7 INFO MemoryStore: Block broadcast_N stored as values in memory (estimated size N.N KiB, free N.N GiB)
+      7 INFO MemoryStore: Block broadcast_N_pieceN stored as bytes in memory (estimated size N.N KiB, free N.N GiB)
+      7 INFO BlockManagerInfo: Added broadcast_N_pieceN in memory on N.N.N.N:N (size: N.N KiB, free: N.N GiB)
+      6 INFO Executor: Finished task N.N in stage N.N (TID N). N bytes result sent to driver
+      5 INFO DAGScheduler: Parents of final stage: List()
+      5 INFO DAGScheduler: Missing parents: List()
+      5 INFO SparkContext: Created broadcast N from broadcast at DAGScheduler.scala:N
+      5 INFO TaskSchedulerImpl: Adding task set N.N with N tasks resource profile N
+      5 INFO BlockManagerInfo: Removed broadcast_N_pieceN on N.N.N.N:N in memory (size: N.N KiB, free: N.N GiB)
+      5 INFO SQLHadoopMapReduceCommitProtocol: Using user defined output committer class org.apache.parquet.hadoop.ParquetOutput
+      5 INFO SQLHadoopMapReduceCommitProtocol: Using output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+      4 INFO TaskSchedulerImpl: Removed TaskSet N.N, whose tasks have all completed, from pool 
+      4 INFO DAGScheduler: Job N is finished. Cancelling potential speculative or zombie tasks for this job
+      4 INFO TaskSchedulerImpl: Killing all running tasks in stage N: Stage finished
+      4 INFO CodecPool: Got brand-new decompressor [.snappy]
+      4 INFO ParquetOutputFormat: ParquetRecordWriter [block size: Nb, row group padding size: Nb, validating: false]
+      4 INFO ParquetWriteSupport: Initialized Parquet WriteSupport with Catalyst schema:
+      4 INFO PythonRunner: Times: total = N, boot = N, init = N, finish = N
+      4 INFO FileOutputCommitter: Saved output of task 'attempt_N_N_m_N_N' to file:/home/user/spark-ui-simulator/build/driver_bo
+      4 INFO SparkHadoopMapRedUtil: attempt_N_N_m_N_N: Committed. Elapsed time: N ms.
+      3 INFO SparkContext: Starting job: parquet at NativeMethodAccessorImpl.java:N
+      3 INFO DAGScheduler: Got job N (parquet at NativeMethodAccessorImpl.java:N) with N output partitions
+      3 INFO DAGScheduler: Final stage: ResultStage N (parquet at NativeMethodAccessorImpl.java:N)
+      3 INFO DAGScheduler: Submitting ResultStage N (MapPartitionsRDD[N] at parquet at NativeMethodAccessorImpl.java:N), which h
+      3 INFO DAGScheduler: Submitting N missing tasks from ResultStage N (MapPartitionsRDD[N] at parquet at NativeMethodAccessor
+      3 INFO DAGScheduler: ResultStage N (parquet at NativeMethodAccessorImpl.java:N) finished in N.N s
+      3 INFO DAGScheduler: Job N finished: parquet at NativeMethodAccessorImpl.java:N, took N.N s
+      2 INFO InMemoryFileIndex: It took N ms to list leaf files for N paths.
+      2 INFO DataSourceStrategy: Pruning directories with: 
+      2 INFO FileSourceStrategy: Pushed Filters: 
+      2 INFO FileSourceStrategy: Post-Scan Filters: 
+      2 INFO SparkContext: Created broadcast N from toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.
+      2 INFO FileSourceScanExec: Planning scan with bin packing, max size: N bytes, open cost is considered as scanning N bytes.
+      2 INFO SparkContext: Starting job: toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:N
+      2 INFO DAGScheduler: Got job N (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:N) with N o
+      2 INFO DAGScheduler: Final stage: ResultStage N (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottlene
+      2 INFO DAGScheduler: Submitting ResultStage N (MapPartitionsRDD[N] at toPandas at /home/user/spark-ui-simulator/reference/
+      2 INFO DAGScheduler: Submitting N missing tasks from ResultStage N (MapPartitionsRDD[N] at toPandas at /home/user/spark-ui
+      1 INFO TransportClientFactory: Successfully created connection to /N.N.N.N:N after N ms (N ms spent in bootstraps)
+      1 INFO DAGScheduler: ResultStage N (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:N) fini
+      1 INFO DAGScheduler: Job N finished: toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:N, too
+      1 INFO ParquetUtils: Using default output committer for Parquet: org.apache.parquet.hadoop.ParquetOutputCommitter
+      1 WARN TaskSetManager: Stage N contains a task of very large size (N KiB). The maximum recommended task size is N KiB.
+      1 INFO PythonAccumulatorVN: Connected to AccumulatorServer at host: N.N.N.N port: N
+      1 INFO FileFormatWriter: Start to commit write Job ceNfNaN-NaN-NaN-Nb-NbNcNaeb.
+      1 INFO FileFormatWriter: Write Job ceNfNaN-NaN-NaN-Nb-NbNcNaeb committed. Elapsed time: N ms.
+      1 INFO FileFormatWriter: Finished processing stats for write job ceNfNaN-NaN-NaN-Nb-NbNcNaeb.
+      1 INFO BaseAllocator: Debug mode disabled.
+      1 INFO DefaultAllocationManagerOption: allocation manager type not specified, using netty as the default type
+      1 INFO CheckAllocator: Using DefaultAllocationManager at memory-netty-N.N.N.jar!/org/apache/arrow/memory/DefaultAllocation
+
+Round 0 of R, the lines (the per-task Starting / Finished lines after the first 3 of each kind):
+  26/12/06 02:02:31.682 INFO InMemoryFileIndex: It took 15 ms to list leaf files for 1 paths.
+  26/12/06 02:02:31.750 INFO SparkContext: Starting job: parquet at NativeMethodAccessorImpl.java:0
+  26/12/06 02:02:31.752 INFO DAGScheduler: Got job 1 (parquet at NativeMethodAccessorImpl.java:0) with 1 output partitions
+  26/12/06 02:02:31.752 INFO DAGScheduler: Final stage: ResultStage 1 (parquet at NativeMethodAccessorImpl.java:0)
+  26/12/06 02:02:31.752 INFO DAGScheduler: Parents of final stage: List()
+  26/12/06 02:02:31.752 INFO DAGScheduler: Missing parents: List()
+  26/12/06 02:02:31.752 INFO DAGScheduler: Submitting ResultStage 1 (MapPartitionsRDD[5] at parquet at NativeMethodAccessorImpl.java:0), which has no missing parents
+  26/12/06 02:02:31.763 INFO MemoryStore: Block broadcast_1 stored as values in memory (estimated size 104.1 KiB, free 3.4 GiB)
+  26/12/06 02:02:31.765 INFO MemoryStore: Block broadcast_1_piece0 stored as bytes in memory (estimated size 37.8 KiB, free 3.4 GiB)
+  26/12/06 02:02:31.765 INFO BlockManagerInfo: Added broadcast_1_piece0 in memory on 192.0.2.2:40119 (size: 37.8 KiB, free: 3.4 GiB)
+  26/12/06 02:02:31.766 INFO SparkContext: Created broadcast 1 from broadcast at DAGScheduler.scala:1611
+  26/12/06 02:02:31.767 INFO DAGScheduler: Submitting 1 missing tasks from ResultStage 1 (MapPartitionsRDD[5] at parquet at NativeMethodAccessorImpl.java:0) (first 15 tasks are for partitions Vector(0))
+  26/12/06 02:02:31.767 INFO TaskSchedulerImpl: Adding task set 1.0 with 1 tasks resource profile 0
+  26/12/06 02:02:31.769 INFO TaskSetManager: Starting task 0.0 in stage 1.0 (TID 16) (192.0.2.2, executor driver, partition 0, PROCESS_LOCAL, 9261 bytes) 
+  26/12/06 02:02:31.773 INFO Executor: Running task 0.0 in stage 1.0 (TID 16)
+  26/12/06 02:02:31.816 INFO Executor: Finished task 0.0 in stage 1.0 (TID 16). 1926 bytes result sent to driver
+  26/12/06 02:02:31.817 INFO TaskSetManager: Finished task 0.0 in stage 1.0 (TID 16) in 49 ms on 192.0.2.2 (executor driver) (1/1)
+  26/12/06 02:02:31.817 INFO TaskSchedulerImpl: Removed TaskSet 1.0, whose tasks have all completed, from pool 
+  26/12/06 02:02:31.818 INFO DAGScheduler: ResultStage 1 (parquet at NativeMethodAccessorImpl.java:0) finished in 0.064 s
+  26/12/06 02:02:31.818 INFO DAGScheduler: Job 1 is finished. Cancelling potential speculative or zombie tasks for this job
+  26/12/06 02:02:31.818 INFO TaskSchedulerImpl: Killing all running tasks in stage 1: Stage finished
+  26/12/06 02:02:31.820 INFO DAGScheduler: Job 1 finished: parquet at NativeMethodAccessorImpl.java:0, took 0.068769 s
+  26/12/06 02:02:31.877 INFO DataSourceStrategy: Pruning directories with: 
+  26/12/06 02:02:31.879 INFO FileSourceStrategy: Pushed Filters: 
+  26/12/06 02:02:31.880 INFO FileSourceStrategy: Post-Scan Filters: 
+  26/12/06 02:02:31.926 INFO MemoryStore: Block broadcast_2 stored as values in memory (estimated size 209.5 KiB, free 3.4 GiB)
+  26/12/06 02:02:31.934 INFO MemoryStore: Block broadcast_2_piece0 stored as bytes in memory (estimated size 35.4 KiB, free 3.4 GiB)
+  26/12/06 02:02:31.935 INFO BlockManagerInfo: Added broadcast_2_piece0 in memory on 192.0.2.2:40119 (size: 35.4 KiB, free: 3.4 GiB)
+  26/12/06 02:02:31.937 INFO SparkContext: Created broadcast 2 from toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170
+  26/12/06 02:02:31.944 INFO FileSourceScanExec: Planning scan with bin packing, max size: 8388608 bytes, open cost is considered as scanning 4194304 bytes.
+  26/12/06 02:02:31.979 INFO SparkContext: Starting job: toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170
+  26/12/06 02:02:31.981 INFO DAGScheduler: Got job 2 (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170) with 16 output partitions
+  26/12/06 02:02:31.981 INFO DAGScheduler: Final stage: ResultStage 2 (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170)
+  26/12/06 02:02:31.981 INFO DAGScheduler: Parents of final stage: List()
+  26/12/06 02:02:31.981 INFO DAGScheduler: Missing parents: List()
+  26/12/06 02:02:31.982 INFO DAGScheduler: Submitting ResultStage 2 (MapPartitionsRDD[9] at toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170), which has no missing parents
+  26/12/06 02:02:31.987 INFO MemoryStore: Block broadcast_3 stored as values in memory (estimated size 17.2 KiB, free 3.4 GiB)
+  26/12/06 02:02:31.989 INFO MemoryStore: Block broadcast_3_piece0 stored as bytes in memory (estimated size 6.8 KiB, free 3.4 GiB)
+  26/12/06 02:02:31.989 INFO BlockManagerInfo: Added broadcast_3_piece0 in memory on 192.0.2.2:40119 (size: 6.8 KiB, free: 3.4 GiB)
+  26/12/06 02:02:31.990 INFO SparkContext: Created broadcast 3 from broadcast at DAGScheduler.scala:1611
+  26/12/06 02:02:31.990 INFO DAGScheduler: Submitting 16 missing tasks from ResultStage 2 (MapPartitionsRDD[9] at toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170) (first 15 tasks are for partitions Vector(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14))
+  26/12/06 02:02:31.990 INFO TaskSchedulerImpl: Adding task set 2.0 with 16 tasks resource profile 0
+  26/12/06 02:02:31.993 INFO TaskSetManager: Starting task 0.0 in stage 2.0 (TID 17) (192.0.2.2, executor driver, partition 0, PROCESS_LOCAL, 9741 bytes) 
+  26/12/06 02:02:31.994 INFO TaskSetManager: Starting task 1.0 in stage 2.0 (TID 18) (192.0.2.2, executor driver, partition 1, PROCESS_LOCAL, 9741 bytes) 
+  26/12/06 02:02:31.994 INFO Executor: Running task 2.0 in stage 2.0 (TID 19)
+  26/12/06 02:02:31.997 INFO Executor: Running task 1.0 in stage 2.0 (TID 18)
+  26/12/06 02:02:32.035 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00006-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2366696, partition values: [20797]
+  26/12/06 02:02:32.036 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00007-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2365609, partition values: [20797]
+  26/12/06 02:02:32.036 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00012-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2366168, partition values: [20797]
+  26/12/06 02:02:32.088 INFO CodecPool: Got brand-new decompressor [.snappy]
+  26/12/06 02:02:32.088 INFO CodecPool: Got brand-new decompressor [.snappy]
+  26/12/06 02:02:32.089 INFO CodecPool: Got brand-new decompressor [.snappy]
+  26/12/06 02:02:32.198 INFO BlockManagerInfo: Removed broadcast_1_piece0 on 192.0.2.2:40119 in memory (size: 37.8 KiB, free: 3.4 GiB)
+  26/12/06 02:02:32.448 INFO MemoryStore: Block taskresult_20 stored as bytes in memory (estimated size 3.4 MiB, free 3.4 GiB)
+  26/12/06 02:02:32.453 INFO BlockManagerInfo: Added taskresult_20 in memory on 192.0.2.2:40119 (size: 3.4 MiB, free: 3.4 GiB)
+  26/12/06 02:02:32.454 INFO Executor: Finished task 3.0 in stage 2.0 (TID 20). 3551328 bytes result sent via BlockManager)
+  26/12/06 02:02:32.492 INFO MemoryStore: Block taskresult_19 stored as bytes in memory (estimated size 3.4 MiB, free 3.4 GiB)
+  26/12/06 02:02:32.492 INFO BlockManagerInfo: Added taskresult_19 in memory on 192.0.2.2:40119 (size: 3.4 MiB, free: 3.4 GiB)
+  26/12/06 02:02:32.493 INFO Executor: Finished task 2.0 in stage 2.0 (TID 19). 3550372 bytes result sent via BlockManager)
+  26/12/06 02:02:32.518 INFO MemoryStore: Block taskresult_18 stored as bytes in memory (estimated size 3.4 MiB, free 3.4 GiB)
+  26/12/06 02:02:32.518 INFO BlockManagerInfo: Added taskresult_18 in memory on 192.0.2.2:40119 (size: 3.4 MiB, free: 3.4 GiB)
+  26/12/06 02:02:32.541 INFO TransportClientFactory: Successfully created connection to /192.0.2.2:40119 after 46 ms (0 ms spent in bootstraps)
+  26/12/06 02:02:32.654 INFO TaskSetManager: Finished task 1.0 in stage 2.0 (TID 18) in 661 ms on 192.0.2.2 (executor driver) (1/16)
+  26/12/06 02:02:32.665 INFO BlockManagerInfo: Removed taskresult_18 on 192.0.2.2:40119 in memory (size: 3.4 MiB, free: 3.4 GiB)
+  26/12/06 02:02:32.669 INFO TaskSetManager: Finished task 2.0 in stage 2.0 (TID 19) in 675 ms on 192.0.2.2 (executor driver) (2/16)
+  26/12/06 02:02:32.677 INFO BlockManagerInfo: Removed taskresult_19 on 192.0.2.2:40119 in memory (size: 3.4 MiB, free: 3.4 GiB)
+  26/12/06 02:02:32.717 INFO BlockManagerInfo: Removed taskresult_20 on 192.0.2.2:40119 in memory (size: 3.4 MiB, free: 3.4 GiB)
+  26/12/06 02:02:33.127 INFO DAGScheduler: ResultStage 2 (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170) finished in 1.142 s
+  26/12/06 02:02:33.127 INFO TaskSchedulerImpl: Removed TaskSet 2.0, whose tasks have all completed, from pool 
+  26/12/06 02:02:33.128 INFO DAGScheduler: Job 2 is finished. Cancelling potential speculative or zombie tasks for this job
+  26/12/06 02:02:33.128 INFO TaskSchedulerImpl: Killing all running tasks in stage 2: Stage finished
+  26/12/06 02:02:33.128 INFO DAGScheduler: Job 2 finished: toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170, took 1.148694 s
+  26/12/06 02:04:29.499 INFO ParquetUtils: Using default output committer for Parquet: org.apache.parquet.hadoop.ParquetOutputCommitter
+  26/12/06 02:04:29.500 INFO FileOutputCommitter: File Output Committer Algorithm version is 1
+  26/12/06 02:04:29.500 INFO FileOutputCommitter: FileOutputCommitter skip cleanup _temporary folders under output directory:false, ignore cleanup failures: false
+  26/12/06 02:04:29.501 INFO SQLHadoopMapReduceCommitProtocol: Using user defined output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+  26/12/06 02:04:29.501 INFO FileOutputCommitter: File Output Committer Algorithm version is 1
+  26/12/06 02:04:29.501 INFO FileOutputCommitter: FileOutputCommitter skip cleanup _temporary folders under output directory:false, ignore cleanup failures: false
+  26/12/06 02:04:29.501 INFO SQLHadoopMapReduceCommitProtocol: Using output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+  26/12/06 02:04:29.547 INFO SparkContext: Starting job: parquet at NativeMethodAccessorImpl.java:0
+  26/12/06 02:04:29.549 INFO DAGScheduler: Got job 3 (parquet at NativeMethodAccessorImpl.java:0) with 4 output partitions
+  26/12/06 02:04:29.549 INFO DAGScheduler: Final stage: ResultStage 3 (parquet at NativeMethodAccessorImpl.java:0)
+  26/12/06 02:04:29.549 INFO DAGScheduler: Parents of final stage: List()
+  26/12/06 02:04:29.549 INFO DAGScheduler: Missing parents: List()
+  26/12/06 02:04:29.549 INFO DAGScheduler: Submitting ResultStage 3 (MapPartitionsRDD[16] at parquet at NativeMethodAccessorImpl.java:0), which has no missing parents
+  26/12/06 02:04:29.573 INFO SparkContext: Created broadcast 4 from broadcast at DAGScheduler.scala:1611
+  26/12/06 02:04:29.574 INFO DAGScheduler: Submitting 4 missing tasks from ResultStage 3 (MapPartitionsRDD[16] at parquet at NativeMethodAccessorImpl.java:0) (first 15 tasks are for partitions Vector(0, 1, 2, 3))
+  26/12/06 02:04:29.574 INFO TaskSchedulerImpl: Adding task set 3.0 with 4 tasks resource profile 0
+  26/12/06 02:04:29.586 WARN TaskSetManager: Stage 3 contains a task of very large size (14902 KiB). The maximum recommended task size is 1000 KiB.
+  26/12/06 02:04:29.739 INFO BlockManagerInfo: Removed broadcast_3_piece0 on 192.0.2.2:40119 in memory (size: 6.8 KiB, free: 3.4 GiB)
+  26/12/06 02:04:29.762 INFO BlockManagerInfo: Removed broadcast_0_piece0 on 192.0.2.2:40119 in memory (size: 81.1 KiB, free: 3.4 GiB)
+  26/12/06 02:04:30.238 INFO FileOutputCommitter: File Output Committer Algorithm version is 1
+  26/12/06 02:04:30.238 INFO FileOutputCommitter: FileOutputCommitter skip cleanup _temporary folders under output directory:false, ignore cleanup failures: false
+  26/12/06 02:04:30.238 INFO SQLHadoopMapReduceCommitProtocol: Using user defined output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+  26/12/06 02:04:30.238 INFO SQLHadoopMapReduceCommitProtocol: Using output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+  26/12/06 02:04:30.240 INFO SQLHadoopMapReduceCommitProtocol: Using user defined output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+  26/12/06 02:04:30.240 INFO SQLHadoopMapReduceCommitProtocol: Using output committer class org.apache.parquet.hadoop.ParquetOutputCommitter
+  26/12/06 02:04:30.274 INFO CodecConfig: Compression: SNAPPY
+  26/12/06 02:04:30.274 INFO CodecConfig: Compression: SNAPPY
+  26/12/06 02:04:30.276 INFO ParquetOutputFormat: ParquetRecordWriter [block size: 134217728b, row group padding size: 8388608b, validating: false]
+  26/12/06 02:04:30.294 INFO ParquetWriteSupport: Initialized Parquet WriteSupport with Catalyst schema:
+  26/12/06 02:04:30.355 INFO CodecConfig: Compression: SNAPPY
+  26/12/06 02:04:30.356 INFO ParquetOutputFormat: ParquetRecordWriter [block size: 134217728b, row group padding size: 8388608b, validating: false]
+  26/12/06 02:04:30.358 INFO ParquetWriteSupport: Initialized Parquet WriteSupport with Catalyst schema:
+  26/12/06 02:04:30.362 INFO ParquetOutputFormat: ParquetRecordWriter [block size: 134217728b, row group padding size: 8388608b, validating: false]
+  26/12/06 02:04:30.366 INFO ParquetWriteSupport: Initialized Parquet WriteSupport with Catalyst schema:
+  26/12/06 02:04:31.535 INFO PythonRunner: Times: total = 1647, boot = 528, init = 106, finish = 1013
+  26/12/06 02:04:31.550 INFO PythonRunner: Times: total = 1717, boot = 510, init = 130, finish = 1077
+  26/12/06 02:04:31.565 INFO FileOutputCommitter: Saved output of task 'attempt_202612060204297956240940231725230_0003_m_000002_35' to file:/home/user/spark-ui-simulator/build/driver_bottleneck/out/R0/_temporary/0/task_202612060204297956240940231725230_0003_m_000002
+  26/12/06 02:04:31.565 INFO SparkHadoopMapRedUtil: attempt_202612060204297956240940231725230_0003_m_000002_35: Committed. Elapsed time: 0 ms.
+  26/12/06 02:04:31.571 INFO FileOutputCommitter: Saved output of task 'attempt_202612060204297956240940231725230_0003_m_000003_36' to file:/home/user/spark-ui-simulator/build/driver_bottleneck/out/R0/_temporary/0/task_202612060204297956240940231725230_0003_m_000003
+  26/12/06 02:04:31.571 INFO SparkHadoopMapRedUtil: attempt_202612060204297956240940231725230_0003_m_000003_36: Committed. Elapsed time: 0 ms.
+  26/12/06 02:04:31.573 INFO PythonAccumulatorV2: Connected to AccumulatorServer at host: 127.0.0.1 port: 41735
+  26/12/06 02:04:31.614 INFO PythonRunner: Times: total = 1737, boot = 521, init = 230, finish = 986
+  26/12/06 02:04:31.630 INFO FileOutputCommitter: Saved output of task 'attempt_202612060204297956240940231725230_0003_m_000001_34' to file:/home/user/spark-ui-simulator/build/driver_bottleneck/out/R0/_temporary/0/task_202612060204297956240940231725230_0003_m_000001
+  26/12/06 02:04:31.630 INFO SparkHadoopMapRedUtil: attempt_202612060204297956240940231725230_0003_m_000001_34: Committed. Elapsed time: 0 ms.
+  26/12/06 02:04:31.641 INFO TaskSchedulerImpl: Removed TaskSet 3.0, whose tasks have all completed, from pool 
+  26/12/06 02:04:31.642 INFO DAGScheduler: ResultStage 3 (parquet at NativeMethodAccessorImpl.java:0) finished in 2.091 s
+  26/12/06 02:04:31.642 INFO DAGScheduler: Job 3 is finished. Cancelling potential speculative or zombie tasks for this job
+  26/12/06 02:04:31.642 INFO TaskSchedulerImpl: Killing all running tasks in stage 3: Stage finished
+  26/12/06 02:04:31.643 INFO DAGScheduler: Job 3 finished: parquet at NativeMethodAccessorImpl.java:0, took 2.095264 s
+  26/12/06 02:04:31.643 INFO FileFormatWriter: Start to commit write Job ce0f0a09-01a1-47a0-929b-26b696c08aeb.
+  26/12/06 02:04:31.658 INFO FileFormatWriter: Write Job ce0f0a09-01a1-47a0-929b-26b696c08aeb committed. Elapsed time: 14 ms.
+  26/12/06 02:04:31.663 INFO FileFormatWriter: Finished processing stats for write job ce0f0a09-01a1-47a0-929b-26b696c08aeb.
+  26/12/06 02:04:31.708 INFO InMemoryFileIndex: It took 3 ms to list leaf files for 1 paths.
+  26/12/06 02:04:31.740 INFO SparkContext: Starting job: parquet at NativeMethodAccessorImpl.java:0
+  26/12/06 02:04:31.740 INFO DAGScheduler: Got job 4 (parquet at NativeMethodAccessorImpl.java:0) with 1 output partitions
+  26/12/06 02:04:31.740 INFO DAGScheduler: Final stage: ResultStage 4 (parquet at NativeMethodAccessorImpl.java:0)
+  26/12/06 02:04:31.784 INFO DAGScheduler: ResultStage 4 (parquet at NativeMethodAccessorImpl.java:0) finished in 0.041 s
+  26/12/06 02:04:31.784 INFO DAGScheduler: Job 4 finished: parquet at NativeMethodAccessorImpl.java:0, took 0.044276 s
+  26/12/06 02:04:31.851 INFO DataSourceStrategy: Pruning directories with: 
+  26/12/06 02:04:31.851 INFO FileSourceStrategy: Pushed Filters: 
+  26/12/06 02:04:31.851 INFO FileSourceStrategy: Post-Scan Filters: 
+  26/12/06 02:04:31.869 INFO BaseAllocator: Debug mode disabled.
+  26/12/06 02:04:31.871 INFO DefaultAllocationManagerOption: allocation manager type not specified, using netty as the default type
+  26/12/06 02:04:31.871 INFO CheckAllocator: Using DefaultAllocationManager at memory-netty-12.0.1.jar!/org/apache/arrow/memory/DefaultAllocationManagerFactory.class
+  26/12/06 02:04:31.936 INFO SparkContext: Created broadcast 6 from toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170
+  26/12/06 02:04:31.937 INFO FileSourceScanExec: Planning scan with bin packing, max size: 8388608 bytes, open cost is considered as scanning 4194304 bytes.
+  26/12/06 02:04:31.947 INFO SparkContext: Starting job: toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170
+  26/12/06 02:04:31.948 INFO DAGScheduler: Got job 5 (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170) with 16 output partitions
+  26/12/06 02:04:31.948 INFO DAGScheduler: Final stage: ResultStage 5 (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:170)
+
+M, the lines from the toPandas to the failure:
+  26/12/06 02:08:05.569 INFO SparkContext: Running Spark version 3.5.9
+  26/12/06 02:08:05.570 INFO SparkContext: OS info Linux, 6.18.44-fc-v1252, amd64
+  26/12/06 02:08:05.570 INFO SparkContext: Java version 17.0.21.1
+  26/12/06 02:08:05.570 INFO ResourceUtils: ==============================================================
+  26/12/06 02:08:05.570 INFO ResourceUtils: No custom resources configured for spark.driver.
+  26/12/06 02:08:05.570 INFO ResourceUtils: ==============================================================
+  26/12/06 02:08:05.570 INFO SparkContext: Submitted application: driver-bottleneck-maxresult
+  26/12/06 02:08:05.571 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+  26/12/06 02:08:05.571 INFO ResourceProfile: Limiting resource is cpu
+  26/12/06 02:08:05.571 INFO ResourceProfileManager: Added ResourceProfile id: 0
+  26/12/06 02:08:05.571 INFO SecurityManager: Changing view acls to: root
+  26/12/06 02:08:05.571 INFO SecurityManager: Changing modify acls to: root
+  26/12/06 02:08:05.571 INFO SecurityManager: Changing view acls groups to: 
+  26/12/06 02:08:05.571 INFO SecurityManager: Changing modify acls groups to: 
+  26/12/06 02:08:05.571 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: root; groups with view permissions: EMPTY; users with modify permissions: root; groups with modify permissions: EMPTY
+  26/12/06 02:08:05.583 INFO Utils: Successfully started service 'sparkDriver' on port 36669.
+  26/12/06 02:08:05.584 INFO SparkEnv: Registering MapOutputTracker
+  26/12/06 02:08:05.585 INFO SparkEnv: Registering BlockManagerMaster
+  26/12/06 02:08:05.585 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+  26/12/06 02:08:05.585 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+  26/12/06 02:08:05.585 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+  26/12/06 02:08:05.585 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-ee06b9f8-a492-49f4-8432-b4570a7f64f1
+  26/12/06 02:08:05.586 INFO MemoryStore: MemoryStore started with capacity 3.4 GiB
+  26/12/06 02:08:05.586 INFO SparkEnv: Registering OutputCommitCoordinator
+  26/12/06 02:08:05.598 INFO Executor: Starting executor ID driver on host 192.0.2.2
+  26/12/06 02:08:05.598 INFO Executor: OS info Linux, 6.18.44-fc-v1252, amd64
+  26/12/06 02:08:05.598 INFO Executor: Java version 17.0.21.1
+  26/12/06 02:08:05.599 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+  26/12/06 02:08:05.599 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@71cf3bcf for default.
+  26/12/06 02:08:05.601 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 44139.
+  26/12/06 02:08:05.601 INFO NettyBlockTransferService: Server created on 192.0.2.2:44139
+  26/12/06 02:08:05.601 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+  26/12/06 02:08:05.602 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, 192.0.2.2, 44139, None)
+  26/12/06 02:08:05.602 INFO BlockManagerMasterEndpoint: Registering block manager 192.0.2.2:44139 with 3.4 GiB RAM, BlockManagerId(driver, 192.0.2.2, 44139, None)
+  26/12/06 02:08:05.602 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, 192.0.2.2, 44139, None)
+  26/12/06 02:08:05.602 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, 192.0.2.2, 44139, None)
+  26/12/06 02:08:05.606 INFO SingleEventLogFileWriter: Logging events to file:/home/user/spark-ui-simulator/build/driver_bottleneck/eventlog/local-1796522885597.inprogress
+  26/12/06 02:08:05.627 INFO SharedState: Setting hive.metastore.warehouse.dir ('null') to the value of spark.sql.warehouse.dir.
+  26/12/06 02:08:05.628 INFO SharedState: Warehouse path is 'file:/home/user/spark-ui-simulator/spark-warehouse'.
+  26/12/06 02:08:05.645 INFO InMemoryFileIndex: It took 2 ms to list leaf files for 1 paths.
+  26/12/06 02:08:05.674 INFO SparkContext: Starting job: parquet at NativeMethodAccessorImpl.java:0
+  26/12/06 02:08:05.675 INFO DAGScheduler: Got job 0 (parquet at NativeMethodAccessorImpl.java:0) with 1 output partitions
+  26/12/06 02:08:05.675 INFO DAGScheduler: Final stage: ResultStage 0 (parquet at NativeMethodAccessorImpl.java:0)
+  26/12/06 02:08:05.675 INFO DAGScheduler: Parents of final stage: List()
+  26/12/06 02:08:05.675 INFO DAGScheduler: Missing parents: List()
+  26/12/06 02:08:05.675 INFO DAGScheduler: Submitting ResultStage 0 (MapPartitionsRDD[1] at parquet at NativeMethodAccessorImpl.java:0), which has no missing parents
+  26/12/06 02:08:05.682 INFO MemoryStore: Block broadcast_0 stored as values in memory (estimated size 104.1 KiB, free 3.4 GiB)
+  26/12/06 02:08:05.684 INFO MemoryStore: Block broadcast_0_piece0 stored as bytes in memory (estimated size 37.8 KiB, free 3.4 GiB)
+  26/12/06 02:08:05.685 INFO SparkContext: Created broadcast 0 from broadcast at DAGScheduler.scala:1611
+  26/12/06 02:08:05.685 INFO DAGScheduler: Submitting 1 missing tasks from ResultStage 0 (MapPartitionsRDD[1] at parquet at NativeMethodAccessorImpl.java:0) (first 15 tasks are for partitions Vector(0))
+  26/12/06 02:08:05.685 INFO TaskSchedulerImpl: Adding task set 0.0 with 1 tasks resource profile 0
+  26/12/06 02:08:05.701 INFO Executor: Finished task 0.0 in stage 0.0 (TID 0). 1883 bytes result sent to driver
+  26/12/06 02:08:05.701 INFO TaskSetManager: Finished task 0.0 in stage 0.0 (TID 0) in 15 ms on 192.0.2.2 (executor driver) (1/1)
+  26/12/06 02:08:05.702 INFO TaskSchedulerImpl: Removed TaskSet 0.0, whose tasks have all completed, from pool 
+  26/12/06 02:08:05.702 INFO DAGScheduler: ResultStage 0 (parquet at NativeMethodAccessorImpl.java:0) finished in 0.027 s
+  26/12/06 02:08:05.702 INFO DAGScheduler: Job 0 is finished. Cancelling potential speculative or zombie tasks for this job
+  26/12/06 02:08:05.702 INFO TaskSchedulerImpl: Killing all running tasks in stage 0: Stage finished
+  26/12/06 02:08:05.702 INFO DAGScheduler: Job 0 finished: parquet at NativeMethodAccessorImpl.java:0, took 0.028143 s
+  26/12/06 02:08:05.711 INFO DataSourceStrategy: Pruning directories with: 
+  26/12/06 02:08:05.711 INFO FileSourceStrategy: Pushed Filters: 
+  26/12/06 02:08:05.711 INFO FileSourceStrategy: Post-Scan Filters: 
+  26/12/06 02:08:05.724 INFO MemoryStore: Block broadcast_1 stored as values in memory (estimated size 209.5 KiB, free 3.4 GiB)
+  26/12/06 02:08:05.731 INFO MemoryStore: Block broadcast_1_piece0 stored as bytes in memory (estimated size 35.4 KiB, free 3.4 GiB)
+  26/12/06 02:08:05.731 INFO SparkContext: Created broadcast 1 from toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219
+  26/12/06 02:08:05.732 INFO FileSourceScanExec: Planning scan with bin packing, max size: 8388608 bytes, open cost is considered as scanning 4194304 bytes.
+  26/12/06 02:08:05.740 INFO SparkContext: Starting job: toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219
+  26/12/06 02:08:05.741 INFO DAGScheduler: Got job 1 (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219) with 16 output partitions
+  26/12/06 02:08:05.741 INFO DAGScheduler: Final stage: ResultStage 1 (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219)
+  26/12/06 02:08:05.741 INFO DAGScheduler: Parents of final stage: List()
+  26/12/06 02:08:05.741 INFO DAGScheduler: Missing parents: List()
+  26/12/06 02:08:05.742 INFO DAGScheduler: Submitting ResultStage 1 (MapPartitionsRDD[5] at toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219), which has no missing parents
+  26/12/06 02:08:05.744 INFO MemoryStore: Block broadcast_2 stored as values in memory (estimated size 17.5 KiB, free 3.4 GiB)
+  26/12/06 02:08:05.746 INFO MemoryStore: Block broadcast_2_piece0 stored as bytes in memory (estimated size 6.9 KiB, free 3.4 GiB)
+  26/12/06 02:08:05.746 INFO SparkContext: Created broadcast 2 from broadcast at DAGScheduler.scala:1611
+  26/12/06 02:08:05.746 INFO DAGScheduler: Submitting 16 missing tasks from ResultStage 1 (MapPartitionsRDD[5] at toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219) (first 15 tasks are for partitions Vector(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14))
+  26/12/06 02:08:05.746 INFO TaskSchedulerImpl: Adding task set 1.0 with 16 tasks resource profile 0
+  26/12/06 02:08:05.758 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00012-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2366168, partition values: [20797]
+  26/12/06 02:08:05.758 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00006-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2366696, partition values: [20797]
+  26/12/06 02:08:05.758 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00007-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2365609, partition values: [20797]
+  26/12/06 02:08:05.758 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00000-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2365206, partition values: [20797]
+  26/12/06 02:08:05.904 INFO Executor: Finished task 1.0 in stage 1.0 (TID 2). 3656298 bytes result sent via BlockManager)
+  26/12/06 02:08:05.911 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00003-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2365148, partition values: [20797]
+  26/12/06 02:08:05.912 INFO TransportClientFactory: Successfully created connection to /192.0.2.2:44139 after 1 ms (0 ms spent in bootstraps)
+  26/12/06 02:08:05.945 INFO TaskSetManager: Finished task 1.0 in stage 1.0 (TID 2) in 198 ms on 192.0.2.2 (executor driver) (1/16)
+  26/12/06 02:08:05.953 INFO BlockManagerInfo: Removed taskresult_2 on 192.0.2.2:44139 in memory (size: 3.5 MiB, free: 3.4 GiB)
+  26/12/06 02:08:05.997 INFO Executor: Finished task 2.0 in stage 1.0 (TID 3). 3654637 bytes result sent via BlockManager)
+  26/12/06 02:08:06.003 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00002-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2365062, partition values: [20797]
+  26/12/06 02:08:06.031 INFO TaskSetManager: Finished task 2.0 in stage 1.0 (TID 3) in 284 ms on 192.0.2.2 (executor driver) (2/16)
+  26/12/06 02:08:06.033 INFO BlockManagerInfo: Removed taskresult_3 on 192.0.2.2:44139 in memory (size: 3.5 MiB, free: 3.4 GiB)
+  26/12/06 02:08:06.041 INFO Executor: Finished task 3.0 in stage 1.0 (TID 4). 3653649 bytes result sent via BlockManager)
+  26/12/06 02:08:06.042 INFO Executor: Finished task 0.0 in stage 1.0 (TID 1). 3656597 bytes result sent via BlockManager)
+  26/12/06 02:08:06.044 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00008-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2364824, partition values: [20797]
+  26/12/06 02:08:06.048 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00014-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2364646, partition values: [20797]
+  26/12/06 02:08:06.121 INFO TaskSetManager: Finished task 0.0 in stage 1.0 (TID 1) in 374 ms on 192.0.2.2 (executor driver) (3/16)
+  26/12/06 02:08:06.121 INFO Executor: Finished task 4.0 in stage 1.0 (TID 5). 3658336 bytes result sent via BlockManager)
+  26/12/06 02:08:06.137 INFO Executor: Finished task 5.0 in stage 1.0 (TID 6). 3656494 bytes result sent via BlockManager)
+  26/12/06 02:08:06.138 INFO BlockManagerInfo: Removed taskresult_1 on 192.0.2.2:44139 in memory (size: 3.5 MiB, free: 3.4 GiB)
+  26/12/06 02:08:06.141 INFO BlockManagerInfo: Removed taskresult_4 on 192.0.2.2:44139 in memory (size: 3.5 MiB, free: 3.4 GiB)
+  26/12/06 02:08:06.142 INFO FileScanRDD: Reading File path: file:///home/user/spark-ui-simulator/build/driver_bottleneck/in/customer_daily_activity/dt=2026-12-10/part-00015-1db2c5b4-960f-4a4f-b059-931394a51939.c000.snappy.parquet, range: 0-2364165, partition values: [20797]
+  26/12/06 02:08:06.145 ERROR TaskSetManager: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.146 INFO TaskSetManager: Finished task 3.0 in stage 1.0 (TID 4) in 399 ms on 192.0.2.2 (executor driver) (4/16)
+  26/12/06 02:08:06.147 INFO TaskSchedulerImpl: Cancelling stage 1
+  26/12/06 02:08:06.147 INFO TaskSchedulerImpl: Killing all running tasks in stage 1: Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.155 INFO TaskSchedulerImpl: Stage 1 was cancelled
+  26/12/06 02:08:06.155 INFO DAGScheduler: ResultStage 1 (toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219) failed in 0.412 s due to Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.156 ERROR TaskSetManager: Total size of serialized results of 6 tasks (20.9 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.156 INFO Executor: Executor is trying to kill task 8.0 in stage 1.0 (TID 9), reason: Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.156 INFO Executor: Executor is trying to kill task 6.0 in stage 1.0 (TID 7), reason: Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.156 INFO Executor: Executor is trying to kill task 7.0 in stage 1.0 (TID 8), reason: Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.156 WARN TaskSetManager: Lost task 4.0 in stage 1.0 (TID 5) (192.0.2.2 executor driver): TaskKilled (Tasks result size has exceeded maxResultSize)
+  26/12/06 02:08:06.159 WARN TaskSetManager: Lost task 5.0 in stage 1.0 (TID 6) (192.0.2.2 executor driver): TaskKilled (Tasks result size has exceeded maxResultSize)
+  26/12/06 02:08:06.161 INFO DAGScheduler: Job 1 failed: toPandas at /home/user/spark-ui-simulator/reference/local/driver_bottleneck.py:219, took 0.420666 s
+  26/12/06 02:08:06.161 INFO Executor: Executor killed task 6.0 in stage 1.0 (TID 7), reason: Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.165 INFO BlockManagerInfo: Removed broadcast_0_piece0 on 192.0.2.2:44139 in memory (size: 37.8 KiB, free: 3.4 GiB)
+  26/12/06 02:08:06.165 INFO Executor: Executor killed task 7.0 in stage 1.0 (TID 8), reason: Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.165 INFO Executor: Executor killed task 8.0 in stage 1.0 (TID 9), reason: Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.171 INFO BlockManagerInfo: Removed taskresult_5 on 192.0.2.2:44139 in memory (size: 3.5 MiB, free: 3.4 GiB)
+  26/12/06 02:08:06.173 WARN TaskSetManager: Lost task 7.0 in stage 1.0 (TID 8) (192.0.2.2 executor driver): TaskKilled (Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB))
+  26/12/06 02:08:06.173 INFO TaskSchedulerImpl: Removed TaskSet 1.0, whose tasks have all completed, from pool 
+  26/12/06 02:08:06.173 INFO BlockManagerInfo: Removed taskresult_6 on 192.0.2.2:44139 in memory (size: 3.5 MiB, free: 3.4 GiB)
+  26/12/06 02:08:06.173 WARN TaskSetManager: Lost task 6.0 in stage 1.0 (TID 7) (192.0.2.2 executor driver): TaskKilled (Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB))
+  26/12/06 02:08:06.173 INFO TaskSchedulerImpl: Removed TaskSet 1.0, whose tasks have all completed, from pool 
+  26/12/06 02:08:06.173 WARN TaskSetManager: Lost task 8.0 in stage 1.0 (TID 9) (192.0.2.2 executor driver): TaskKilled (Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB))
+  26/12/06 02:08:06.173 INFO TaskSchedulerImpl: Removed TaskSet 1.0, whose tasks have all completed, from pool 
+  26/12/06 02:08:06.290 INFO SparkContext: SparkContext is stopping with exitCode 0.
+  26/12/06 02:08:06.292 INFO MapOutputTrackerMasterEndpoint: MapOutputTrackerMasterEndpoint stopped!
+  26/12/06 02:08:06.311 INFO MemoryStore: MemoryStore cleared
+  26/12/06 02:08:06.311 INFO BlockManager: BlockManager stopped
+  26/12/06 02:08:06.311 INFO BlockManagerMaster: BlockManagerMaster stopped
+  26/12/06 02:08:06.311 INFO OutputCommitCoordinator$OutputCommitCoordinatorEndpoint: OutputCommitCoordinator stopped!
+  26/12/06 02:08:06.323 INFO SparkContext: Successfully stopped SparkContext
+
+WARN and ERROR lines of the whole run:
+  26/12/06 02:02:23.738 WARN Utils: Your hostname, vm resolves to a loopback address: 127.0.0.1; using 192.0.2.2 instead (on interface eth0)
+  26/12/06 02:02:23.741 WARN Utils: Set SPARK_LOCAL_IP if you need to bind to another address
+  26/12/06 02:02:24.172 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+  26/12/06 02:04:29.586 WARN TaskSetManager: Stage 3 contains a task of very large size (14902 KiB). The maximum recommended task size is 1000 KiB.
+  26/12/06 02:07:17.091 WARN TaskSetManager: Stage 13 contains a task of very large size (14902 KiB). The maximum recommended task size is 1000 KiB.
+  26/12/06 02:08:06.145 ERROR TaskSetManager: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.156 ERROR TaskSetManager: Total size of serialized results of 6 tasks (20.9 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB)
+  26/12/06 02:08:06.156 WARN TaskSetManager: Lost task 4.0 in stage 1.0 (TID 5) (192.0.2.2 executor driver): TaskKilled (Tasks result size has exceeded maxResultSize)
+  26/12/06 02:08:06.159 WARN TaskSetManager: Lost task 5.0 in stage 1.0 (TID 6) (192.0.2.2 executor driver): TaskKilled (Tasks result size has exceeded maxResultSize)
+  26/12/06 02:08:06.173 WARN TaskSetManager: Lost task 7.0 in stage 1.0 (TID 8) (192.0.2.2 executor driver): TaskKilled (Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB))
+  26/12/06 02:08:06.173 WARN TaskSetManager: Lost task 6.0 in stage 1.0 (TID 7) (192.0.2.2 executor driver): TaskKilled (Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB))
+  26/12/06 02:08:06.173 WARN TaskSetManager: Lost task 8.0 in stage 1.0 (TID 9) (192.0.2.2 executor driver): TaskKilled (Stage cancelled: Job aborted due to stage failure: Total size of serialized results of 5 tasks (17.4 MiB) is bigger than spark.driver.maxResultSize (16.0 MiB))

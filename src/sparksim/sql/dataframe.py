@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ..model.workload import Dataset, KeySpace, WriteSink
+from ..model.workload import Dataset, KeySpace, LocalRowsSource, WriteSink
 from .expr import (
     AggExpr,
     AggFunc,
@@ -70,6 +70,7 @@ from .nodes import (
     InputAdapter,
     Project,
     QueryStage,
+    RDDScan,
     Relation,
     ShuffleExchange,
     Sort,
@@ -269,6 +270,42 @@ class LCached(LNode):
 
 
 @dataclass(eq=False)
+class LLocalRows(LNode):
+    """`spark.createDataFrame(pdf)` without Arrow: a LogicalRDD over the RDD PySpark built from the driver's rows
+    (planned as `Scan ExistingRDD`)."""
+
+    attrs: list[Attr]
+    rdd: object  # sql.scopes.RddNode: the RDD's last node
+    rdd_string: str
+    name: str  # the collected rows it came from (`SparkSession.collected`)
+    rows: int
+    pickled_row_bytes: float
+
+    def output(self):
+        return list(self.attrs)
+
+
+@dataclass(eq=False)
+class LCollect(LNode):
+    """`df.toPandas()` without Arrow (`collectToPython`): the rows go to the driver, the Python driver builds a
+    pandas DataFrame of them. `name` is how later code refers to them (`SparkSession.collected`); `py_ns_per_row`
+    the script's own Python work per row before its next action (pandas `apply`, ...); `result_row_bytes` the
+    bytes per row of the tasks' results (UnsafeRows, compressed)."""
+
+    child: LNode
+    name: str
+    py_ns_per_row: float
+    result_row_bytes: float
+
+    @property
+    def children(self):
+        return (self.child,)
+
+    def output(self):
+        return self.child.output()
+
+
+@dataclass(eq=False)
 class LWrite(LNode):
     child: LNode
     path: str
@@ -297,6 +334,9 @@ class SparkSession:
         self.ids = ids
         self.conf = conf or {}
         self.memo: dict = {}  # DataFrames a script defines once and uses in several actions
+        self.collected: dict[str, int] = {}  # rows the driver collected, by name (LCollect), once the action ran
+        # builds the RDD chain of `createDataFrame` from local rows: () -> (its last RddNode, its toString)
+        self.local_rdds = None
 
     @property
     def shuffle_partitions(self) -> int:
@@ -317,6 +357,22 @@ class SparkSession:
         self.ids.skip(len(attrs) + len(parts))
         rel = LRelation(table, [path or table.root], attrs + parts, parts)
         return DataFrame(self, rel)
+
+
+    def create_dataframe(self, name: str, columns: list[tuple[str, str, float]], pickled_row_bytes: float) -> DataFrame:
+        """`spark.createDataFrame(pdf)` of a pandas DataFrame the script built from the rows it collected as `name`
+        (no Arrow, no schema: inferred from the rows). PySpark pickles the rows in batches, the JVM reads them into
+        a ParallelCollectionRDD and `applySchemaToPythonRDD` turns it into a DataFrame: the RDDs are created now,
+        before any action (`columns`: name, type, average string length)."""
+        if self.local_rdds is None:
+            raise RuntimeError("createDataFrame needs the run's RDD ids (SparkSession.local_rdds)")
+        rows = self.collected[name]
+        rdd, rdd_string = self.local_rdds()
+        # 12 expression ids between the collected DataFrame's attributes and these in both rounds of the local
+        # check (reference/local/driver_bottleneck.txt); the read's second resolution takes the first 6
+        self.ids.skip(6)
+        attrs = [self.ids.attr(n, t, avg) for n, t, avg in columns]
+        return DataFrame(self, LLocalRows(attrs, rdd, rdd_string, name, rows, pickled_row_bytes))
 
 
 class DataFrame:
@@ -431,6 +487,11 @@ class DataFrame:
     def write_parquet(self, path: str, partition_by: list[str], sink: WriteSink, path_option: str | None = None,
                       mode: str = "Overwrite") -> LWrite:
         return LWrite(self.plan, path, path_option or path, partition_by, sink, mode)
+
+    def to_pandas(self, name: str, py_ns_per_row: float, result_row_bytes: float) -> LCollect:
+        """`df.toPandas()` (spark.sql.execution.arrow.pyspark.enabled=false), then `py_ns_per_row` of the script's
+        own Python work per collected row before its next action."""
+        return LCollect(self.plan, name, py_ns_per_row, result_row_bytes)
 
 
 class GroupedData:
@@ -571,7 +632,33 @@ def plan_physical(root: LNode, ctx: PlanContext) -> SparkPlan:
     return _plan(root, ctx, None)
 
 
+def is_static(root: LNode) -> bool:
+    """`InsertAdaptiveSparkPlan.shouldApplyAQE` is false: the plan will have no exchange, no operator that requires
+    a child distribution (aggregates, joins) and no subquery, so AQE leaves it alone (checked on 3.5.9: a toPandas
+    or a write over a scan, a filter and a projection has no AdaptiveSparkPlan, reference/local/
+    driver_bottleneck.txt; ref07)."""
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, (LRelation, LProject, LWrite, LCollect, LLocalRows)):
+            return False
+        stack.extend(n.children)
+    return True
+
+
 def _plan(n: LNode, ctx: PlanContext, required: list[Attr] | None) -> SparkPlan:
+    if isinstance(n, LCollect):
+        return _plan(n.child, ctx, None)
+
+    if isinstance(n, LLocalRows):
+        src = LocalRowsSource(n.name, n.rows, n.pickled_row_bytes, unsafe_row_bytes(n.attrs))
+        scan = RDDScan(list(n.attrs), n.rdd, n.rdd_string)
+        scan.source = replace(src, node=scan)
+        scan.logical = n
+        if required is not None and len(required) < len(n.attrs):
+            return Project(_ordered(required, n.attrs), scan)
+        return scan
+
     if isinstance(n, LWrite):
         child = _plan(n.child, ctx, None)
         out = child.output()

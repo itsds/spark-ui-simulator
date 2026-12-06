@@ -14,6 +14,7 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING
 
+from ..cost import calibration as cal
 from ..eventlog.ordering import java_properties_order
 from ..rng import substream
 from ..yarn import container_work_dir, unified_memory_max
@@ -387,11 +388,25 @@ class _Driver:
                 sid, ex = p
                 log.info(t, "MapOutputTrackerMasterEndpoint", f"Asked to send map output locations for shuffle "
                          f"{sid} to {ex.host.ip}:{39000 + int(ex.id) * 7 % 20000}")
+            elif kind in ("taskresult_added", "taskresult_removed"):  # an indirect task result's block
+                tk, size, ex, free = p
+                if kind == "taskresult_added":
+                    log.info(t, "BlockManagerInfo", f"Added taskresult_{tk.task_id} in memory on {ex.host.name}:"
+                             f"{ex.block_manager_port} (size: {bytes_to_string(size)}, free: {bytes_to_string(free)})")
+                else:
+                    log.info(t, "BlockManagerInfo", f"Removed taskresult_{tk.task_id} on {ex.host.name}:"
+                             f"{ex.block_manager_port} in memory (size: {bytes_to_string(size)}, free: "
+                             f"{bytes_to_string(free)})")
+        for eid, (t, ms) in run.result_peers.items():  # a TaskResultGetter's first fetch from that BlockManager
+            ex = run.executor_by_id[eid]
+            log.info(t + ms, "TransportClientFactory", f"Successfully created connection to {ex.host.name}/"
+                     f"{ex.host.ip}:{ex.block_manager_port} after {ms} ms (0 ms spent in bootstraps)")
 
     def jobs(self) -> None:
         run, log, r = self.run, self.log, self.rng
         props_len = sum(len(k) + len(v) + 4 for k, v in run.base_props.items())
         done: dict[tuple[int, int], int] = {}
+        warned: set[tuple[int, int]] = set()  # TaskSetManager.emittedTaskSizeWarning
         running: set[int] = set()
         # The TaskSet leaves the pool once it is a zombie (every task succeeded) and its last attempt, maybe a
         # killed one, has reported: the last task_end of each stage attempt.
@@ -440,6 +455,12 @@ class _Driver:
                 plan = st.plans[tk.partition]
                 files = plan.scan.files if plan.scan is not None else ()
                 size = 4_700 + props_len + sum(len(pf.file.path) + 64 for pf in files) + 40 * len(plan.reads)
+                size += tk.result.task_bytes  # a createDataFrame slice travels in the task
+                if size > cal.TASK_SIZE_WARN_BYTES and (tk.stage_id, tk.attempt) not in warned:
+                    warned.add((tk.stage_id, tk.attempt))
+                    log.warn(t, "TaskSetManager", f"Stage {tk.stage_id} contains a task of very large size "
+                             f"({size // 1024} KiB). The maximum recommended task size is "
+                             f"{cal.TASK_SIZE_WARN_BYTES // 1024} KiB.")
                 log.info(t, "TaskSetManager", f"Starting task {tk.index}.{tk.task_attempt} in stage {tk.stage_id}."
                          f"{tk.attempt} (TID {tk.task_id}) ({tk.executor.host.name}, executor {tk.executor.id}, "
                          f"partition {tk.partition}, {tk.locality}, {size} bytes) ")
@@ -541,8 +562,6 @@ class _Driver:
         """What the driver logs while it reads a query's tables and plans it (Spark 3.5.9 at INFO, checked on a
         local run): one listing line per `spark.read` (the InMemoryFileIndex lists every leaf file under the path,
         `FILE_LISTING_MS_PER_FILE`); then FileSourceStrategy's lines for each scan, in planning order."""
-        from ..cost import calibration as cal
-
         log = self.log
         t = q.planned_at
         for _scan, files in q.scans:

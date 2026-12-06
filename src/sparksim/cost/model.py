@@ -31,6 +31,7 @@ from ..model.workload import (
     BroadcastSink,
     CacheSink,
     CacheSource,
+    LocalRowsSource,
     Op,
     ResultSink,
     ScanSource,
@@ -58,6 +59,7 @@ class TaskPlan:
     executor: str | None = None  # the executor holding it (a PROCESS_LOCAL preference)
     # the reducers [start, end) of the hash shuffle its rows were partitioned by (an aggregation over a cache)
     cluster: tuple[str, int, int] | None = None
+    local_rows: int = 0  # a slice of the rows a Python driver handed to createDataFrame (LocalRowsSource)
 
 
 @dataclass
@@ -167,6 +169,11 @@ class TaskResult:
     output_files: tuple = ()
     cached_block: tuple[int, int, int] | None = None  # a cache build task's block: (bytes, rows, batches)
     python: PythonTimes | None = None
+    task_bytes: int = 0  # data the serialized task carries (a createDataFrame slice), on top of its usual size
+    # its result is above spark.task.maxDirectResultSize: stored in the executor's BlockManager, the driver fetches
+    # it (scheduler_delay_ms then ends with the StatusUpdate: the MemoryStore put included, the fetch not)
+    indirect: bool = False
+    result_put_ms: int = 0  # an indirect result: the MemoryStore put and its block update, part of scheduler_delay_ms
 
     @property
     def duration_ms(self) -> int:
@@ -214,6 +221,9 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     cpu_ns = 0.0
     io_ms = 0.0
     fetch_wait_ms = 0.0
+    task_bytes = 0
+    local_cpu = local_py_ns = 0.0
+    local_read = None
     m = TaskMetrics()
     fetching = False
     sides: list[tuple[int, int]] = []  # (rows, row_bytes) per source
@@ -275,6 +285,17 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
             cpu_ns += src_cpu
             sources.append(SourceRead(src.node, blk.rows, src_cpu, src_io, blk.batches))
             sides.append((blk.rows, src.row_bytes))
+        elif isinstance(src, LocalRowsSource):
+            # the slice travels in the task itself (no input metrics); a Python worker re-pickles its rows (the
+            # PythonRDD), the task thread unpickles them and converts them to rows while the worker runs ahead
+            rows = plan.local_rows
+            task_bytes = round(rows * src.pickled_row_bytes)
+            local_cpu = rows * cal.LOCAL_ROWS_JVM_NS_PER_ROW
+            local_py_ns = rows * cal.PY_RDD_NS_PER_ROW
+            cpu_ns += local_cpu
+            local_read = SourceRead(src.node, rows, local_cpu, 0.0)
+            sources.append(local_read)
+            sides.append((rows, src.row_bytes))
     if any(isinstance(s, ShuffleSource) for s in spec.sources):
         m.shuffle_read = rd
 
@@ -424,6 +445,11 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
         cached_block = (size, rows, math.ceil(rows / cal.CACHE_BATCH_ROWS))
     elif isinstance(sink, BroadcastSink):
         result_bytes += rows * rb // 2  # rows collected to the driver (UnsafeRow, compressed)
+    elif isinstance(sink, ResultSink) and sink.collect:
+        # executeCollect: the rows copied as UnsafeRows into an LZ4 stream; the compressed bytes are the result
+        sink_cpu = rows * rb * cal.COLLECT_ENCODE_NS_PER_BYTE
+        cpu_ns += sink_cpu
+        result_bytes += round(rows * sink.bytes_per_row)
     elif isinstance(sink, ResultSink):
         result_bytes += round(rows * sink.bytes_per_row)
 
@@ -450,6 +476,17 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
             init_ms = cal.PY_WORKER_INIT_MS * lognormal(rng, 0.25) / slow_cpu
         else:
             init_ms = cal.PY_WORKER_REUSE_MS * lognormal(rng, 0.3) / slow_cpu
+    local_wait_ms = 0.0
+    if local_read is not None:
+        if env.py_worker == "fresh":
+            boot_ms = cal.PY_WORKER_BOOT_MS * lognormal(rng, 0.15) / slow_cpu
+            init_ms = cal.PY_WORKER_INIT_MS * lognormal(rng, 0.25) / slow_cpu
+        else:
+            init_ms = cal.PY_WORKER_REUSE_MS * lognormal(rng, 0.3) / slow_cpu
+        # the task thread waits for the worker's batches wherever the worker is slower than its own work
+        py_ms = local_py_ns / 1e6 / host.cpu_speed * noise
+        local_wait_ms = max(0.0, py_ms - local_cpu / 1e6 / host.cpu_speed * noise)
+        local_read.io_ms = local_wait_ms + init_ms  # the codegen stage's pipeline starts once the worker is up
     compute_ms = cpu_ms + compile_ms + gc_ms
     # Remote fetches overlap computation; whatever doesn't fit behind it is exposed as fetch wait.
     if fetch_wait_ms:
@@ -459,6 +496,8 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     run_ms = compute_ms + io_ms + fetch_wait_ms + write_ms + spill_ms
     if py_ops:
         run_ms += py_ms + boot_ms + init_ms
+    if local_read is not None:
+        run_ms += local_wait_ms + boot_ms + init_ms
 
     if env.cold_core:
         deser, share = cal.DESERIALIZE_COLD_JVM_MS, cal.DESERIALIZE_CPU_SHARE["cold"]
@@ -468,8 +507,25 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
         deser, share = cal.DESERIALIZE_WARM_MS, cal.DESERIALIZE_CPU_SHARE["warm"]
     deser_ms = max(1, round(deser * lognormal(rng, cal.DESERIALIZE_SIGMA) / slow_cpu))
     ser_ms = round(rng.randint(*cal.RESULT_SERIALIZATION_MS) / slow_cpu)
-    sched_ms = max(2, round(lognormal(rng, cal.SCHEDULER_DELAY_SIGMA, cal.SCHEDULER_DELAY_MEDIAN_MS)
-                            + result_bytes / (40 * MiB) * 1e3))
+    put_ms = 0
+    # (only a collect's results are modelled as indirect so far: a broadcast job's rows above the limit too, a gap)
+    indirect = isinstance(sink, ResultSink) and sink.collect and result_bytes > cal.MAX_DIRECT_RESULT_BYTES
+    if not indirect and not task_bytes:
+        sched_ms = max(2, round(lognormal(rng, cal.SCHEDULER_DELAY_SIGMA, cal.SCHEDULER_DELAY_MEDIAN_MS)
+                                + result_bytes / (40 * MiB) * 1e3))
+    else:
+        if isinstance(sink, ResultSink) and sink.collect:  # serializing the rows' bytes into the result
+            ser_ms = round((ser_ms + result_bytes * cal.RESULT_SER_NS_PER_BYTE / 1e6) / slow_cpu)
+        if task_bytes:  # the slice: deserialized on the executor, sent with the LaunchTask message
+            deser_ms += round(task_bytes * cal.TASK_DESER_NS_PER_BYTE / 1e6 / slow_cpu)
+        sched = lognormal(rng, cal.SCHEDULER_DELAY_SIGMA, cal.SCHEDULER_DELAY_MEDIAN_MS)
+        sched += task_bytes / (cal.TASK_LAUNCH_MBPS * MiB) * 1e3
+        put_ms = 0
+        if indirect:  # the MemoryStore put and its block status update come before the StatusUpdate
+            put_ms = round(rng.randint(*cal.RESULT_PUT_MS) + result_bytes * cal.RESULT_PUT_NS_PER_BYTE / 1e6)
+        else:
+            sched += result_bytes / (40 * MiB) * 1e3
+        sched_ms = max(2, round(sched)) + put_ms
 
     run = max(1, round(run_ms))
     m.executor_deserialize_time = deser_ms
@@ -492,13 +548,16 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
         python = PythonTimes(env.py_worker == "fresh", boot_ms, init_ms,
                              py_upstream_ns / 1e6 * wall_per_cpu + py_upstream_io,
                              cpu_ms + gc_ms + io_ms + py_ms, py_rows, py_buffered)
+    elif local_read is not None:
+        python = PythonTimes(env.py_worker == "fresh", boot_ms, init_ms, 0.0, py_ms, local_read.rows, 0.0)
     if fetch_wait_ms and rd.remote_bytes_read:
         for sr in sources:
             if sr.stats is not None and sr.stats.remote_bytes:
                 sr.fetch_wait_ms = round(rd.fetch_wait_time * sr.stats.remote_bytes / rd.remote_bytes_read)
     return TaskResult(m, deser_ms, run, ser_ms, sched_ms, round(exec_mem), fetching, output_file,
                       rows, trace, sources, wall_per_cpu, sink_rows, sink_rb, sink_cpu, commit_ms, spill_op, spill_ms,
-                      sorter, output_files=output_files, cached_block=cached_block, python=python)
+                      sorter, output_files=output_files, cached_block=cached_block, python=python,
+                      task_bytes=task_bytes, indirect=indirect, result_put_ms=put_ms if indirect else 0)
 
 
 def killed_metrics(res: TaskResult, run_elapsed_ms: int) -> TaskMetrics:

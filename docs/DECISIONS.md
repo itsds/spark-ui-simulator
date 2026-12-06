@@ -1394,3 +1394,97 @@ Append new decisions at the bottom. Don't rewrite old ones; supersede them.
   and ADR-058's re-baselines).
 - **Consequences:** the solution teaches what CPU time measures (the task thread), why a codegen duration under a
   Python node exceeds the tasks' time, and why the fix makes CPU time go up. The dates follow Scenario 13's.
+
+## ADR-062 — Driver-side work, checked against ref07 and a local Spark 3.5.9 run
+
+- **Date:** 2026-12-06
+- **Status:** accepted
+- **Context:** Scenario 11 needs what a driver-bound PySpark step looks like: the jobs of `toPandas()` and
+  `createDataFrame(pandas_df)`, how task results reach the driver, what the driver logs meanwhile, and what each
+  step costs per row. ref07 (YARN) has the call sites (`collect at <container dir>/ref07_driver_bound.py:15`,
+  `toPandas at …:18`), three `TaskGettingResult` events (results up to 9.3 MB) and the gaps of a `time.sleep` loop.
+  But it runs with Arrow on and on too few rows to measure a cost per row, and it has no `createDataFrame`.
+- **Decision:** a local run (`reference/local/driver_bottleneck.py` + `.txt`, local[4], 2 M customers of a
+  `customer_daily_activity` day, each variant twice): the release's code with Arrow off (R) and on (A), the score as
+  Spark expressions (N), `mapInPandas` of the release's code (X), and toPandas past `spark.driver.maxResultSize=16m`
+  (M). Findings the simulator follows:
+  - **Plans.** A query with no exchange, aggregate, join or subquery isn't adaptive: no `AdaptiveSparkPlan`, one
+    plan at SQLExecutionStart and no update. toPandas plans `Project ← ColumnarToRow ← Scan parquet`; the write
+    over `createDataFrame` plans `Execute InsertIntoHadoopFsRelationCommand ← WriteFiles ← * Scan ExistingRDD`, the
+    RDD printed as `MapPartitionsRDD[n] at applySchemaToPythonRDD at NativeMethodAccessorImpl.java:0`.
+  - **Jobs and RDDs.** Non-Arrow toPandas is `collectToPython`: a job whose `callSite.short` is
+    `toPandas at <script path>:<line>` (SCCallSiteSync), scope `collect`, its last RDD in `mapPartitionsInternal`.
+    `createDataFrame` builds `ParallelCollectionRDD` (parallelize, `readRDDFromFile at PythonRDD.scala:289`) →
+    `PythonRDD` → `MapPartitionsRDD` ×3 (`SerDeUtil.scala:117`, `:69`, `applySchemaToPythonRDD`) before any
+    action, with `defaultParallelism` slices.
+  - **Results.** A task result above `spark.task.maxDirectResultSize` (1 MiB) goes through the executor's
+    BlockManager (`taskresult_<tid>`), a `task-result-getter` thread (4) fetches it: TaskGettingResult, Getting
+    Result Time, `Added` / `Removed taskresult_…` and the first fetch's `TransportClientFactory` line on the driver,
+    `… bytes result sent via BlockManager)` on the executor. The results cost 28.41 B per row (spend never null).
+    Past `maxResultSize` the job aborts (`Total size of serialized results of 5 tasks (17.4 MiB) is bigger than
+    spark.driver.maxResultSize (16.0 MiB)`).
+  - **Tasks that carry rows.** Each `createDataFrame` task holds its slice of pickled rows (30.54 B per row): the
+    driver warns once per stage, `Stage N contains a task of very large size (X KiB)`, and each task starts a Python
+    worker (`PythonRunner: Times:`).
+  - **Costs per row (R, Python's clock).** Decode in the JVM 135 ns, toPandas' Python side 25,261 ns, the `apply`
+    14,009 ns, `pd.cut` 156 ns, `createDataFrame` 19,287 ns. With Arrow (A) toPandas costs 42 ns and
+    `createDataFrame` 271 ns; the `apply` doesn't change. N's expressions give the same 2,000,000 scores.
+  - **Logs.** The driver logs nothing during the Python work (R0: 1 min 56 s between `Job 2 finished` and the
+    write's committer lines).
+- **Consequences:** the driver and Python costs are [ref] values used unscaled (ADR-061's convention). Arrow's
+  toPandas (`collectAsArrowToPython`) and `mapInPandas` are measured but not simulated.
+
+## ADR-063 — The simulator's driver-side model
+
+- **Date:** 2026-12-06
+- **Status:** accepted
+- **Context:** ADR-062's findings in the chain workload → cost → scheduler → event log, without hand-typed metrics,
+  and with every existing scenario byte-identical.
+- **Decision:**
+  - **Static executions.** `LCollect` (`df.to_pandas(name, py_ns_per_row, result_row_bytes)`) and a write over
+    `LLocalRows` (`spark.create_dataframe(name, columns, pickled_row_bytes)`) are planned as `StaticExecution`s: no
+    AQE, the plan posted once (`runtime._run_static`). The collect's sink is `ResultSink(collect=True)`; its rows
+    are stored in `SparkSession.collected[name]`, and `create_dataframe` reads that count.
+  - **Driver time.** After the collect's job: decode (JVM, before SQLExecutionEnd), then toPandas' Python side and
+    the script's own `py_ns_per_row` (after it); before the write's planning, `createDataFrame`'s Python side. Each
+    is `rows × ns` with ±4 % noise, recorded in `AppRun.driver_work`. No job or task runs meanwhile.
+  - **Results.** A collect task's result bytes are rows × `result_row_bytes`. Above 1 MiB it is indirect: the
+    task's core is freed at the StatusUpdate (`TaskScheduler._status_update`), and the earliest free of 4 getter
+    threads fetches it (fixed + bytes / 200 MB/s, plus a connection on the first fetch per executor), posting
+    TaskGettingResult at the fetch start; the task's Finish Time is the fetch's end. Every result counts against
+    `spark.driver.maxResultSize` (conf, default 1g); passing it raises `NotImplementedError` (the abort isn't
+    modelled).
+  - **Local rows.** `LocalRowsSource.slices(defaultParallelism)` splits the rows in pickle batches of 1,024; each
+    task's bytes (`TaskResult.task_bytes`) add deserialization and launch time, and the driver serializes the tasks
+    one after another before launching them. The task runs a Python worker (boot / init as for UDFs) that
+    unpickles its rows.
+  - **Call sites.** `toPandas` jobs carry `callSite.short` = `toPandas at <container work dir>/<script>:<line>` and
+    `collectToPython`'s long form; other actions keep the Py4J call site.
+  - **Logs.** Executors: `MemoryStore: Block taskresult_N stored as bytes in memory`, `… bytes result sent via
+    BlockManager)`, `PythonRunner: Times:`. Driver: `Added` / `Removed taskresult_N`, `TransportClientFactory`, the
+    large-task WARN.
+  - **Byte identity.** The new paths draw random numbers only when a stage has a collect sink or local rows; the
+    regenerated 13 scenarios (2,691 files) match the previous build byte for byte.
+- **Not modelled:** Arrow's toPandas / createDataFrame, `collect()` of Row objects (the same path, without pandas),
+  the maxResultSize abort, the driver's memory (heap and the Python process in the container), the schema-inference
+  job of `spark.read.parquet`, the `PythonAccumulatorV2` driver line, and indirect results of broadcast builds
+  (BroadcastSink results above 1 MiB). See ROADMAP.
+
+## ADR-064 — Scenario 11: engagement scores in pandas on the driver
+
+- **Date:** 2026-12-06
+- **Status:** accepted
+- **Context:** the backlog's 11 was "driver bottleneck: collect / toPandas + a driver-side loop; cluster idle".
+  The lesson: Spark's UI measures jobs, stages and tasks, and driver time shows up only as empty space between
+  them.
+- **Decision:** a code change as the cause (workload param `crm_scores`, no fault). Release 2.9 (CRM-2290,
+  deployed 2026-12-11 15:40) moves a data scientist's notebook into the job: toPandas of the day's buyers
+  (`spend IS NOT NULL`, 11 % of `customer_daily_activity`'s 61 M rows), `apply(engagement_score, axis=1)`, `pd.cut`,
+  `createDataFrame(pdf)` and a write to `crm.db.engagement_scores/dt=…`. Last good 2026-12-11 (app 55036,
+  dt=2026-12-10, release 2.8.1 = S10's fix, 9.0 min). Incident 2026-12-12 (app 55217, 15.8 min): 6,705,593 rows,
+  217.8 MiB of results (165 of 166 indirect), a 6.7-min gap between job 8 (toPandas, 1 s) and job 9 (the write,
+  2 s), 6 min 43 s without a driver log line, the large-task WARN (1454 KiB). 16 evidence values
+  (`tests/test_scenario11_hs.py`). Verified: the native expressions are the fix (9.1 min); 80 executors or a 16g /
+  4-core driver leave the gap as it is; past `maxResultSize` the simulator refuses.
+- **Consequences:** the channel's Arrow idea is answered with the local measurements (it would cut the gap to
+  ~1.6 min), not a simulation, until Arrow's toPandas is modelled (ROADMAP). The dates follow Scenario 10's.

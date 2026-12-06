@@ -90,6 +90,12 @@ SQL_START_TO_STAGES_MS = (180, 480)
 FIRST_EXECUTION_SCOPES = 2
 EXECUTION_SCOPES = (4, 7)
 SCOPES_AFTER_BROADCAST = 4
+# [ref] The same for an execution AQE leaves alone (local, both rounds): 2 before it; 4 between a toPandas'
+# collect and the createDataFrame after it (its RDDs take the next ones); the job starts 20-90 ms after the
+# SQLExecutionStart (RDDs built, scan planned, task binary broadcast).
+STATIC_EXECUTION_SCOPES = 2
+CREATE_DATAFRAME_SCOPES = 4
+STATIC_SQL_START_TO_JOB_MS = (20, 90)
 # BroadcastExchangeExec after its collect job: build the HashedRelation, then TorrentBroadcast it.
 # [ref] ref01: 5,000 rows, "time to build" 71 ms (cold JIT), "time to broadcast" 7 ms.
 BROADCAST_BUILD_FIXED_MS = 12.0
@@ -392,6 +398,76 @@ PY_PIPE_BUFFER_BYTES = 7 * MiB
 PARSE_URL_DECODE_NS = 1_585
 # [ref] The release's row function (utm_param: urlsplit + parse_qs + lower, CPython 3.11): 3,900 ns per call.
 UTM_PARAM_PY_NS = 3_900
+
+# ============================================================================ results to the driver, driver-side work
+
+# [spark] spark.task.maxDirectResultSize: a larger task result is stored in the executor's BlockManager
+# (taskresult_<tid>) and fetched by one of the driver's TaskResultGetter threads (spark.resultGetter.threads);
+# spark.driver.maxResultSize aborts the job once the results' total passes it.
+MAX_DIRECT_RESULT_BYTES = 1 * MiB
+RESULT_GETTER_THREADS = 4
+MAX_RESULT_SIZE_BYTES = 1 * GiB
+# [ref] executeCollect's task result per row: the rows as UnsafeRows (8-byte null bitset + 8 bytes per field +
+# a 4-byte length), compressed with LZ4: 28.41 bytes per row for the five customer_daily_activity columns
+# (customer_id, events, spend, first_seen, last_seen), spend null in 70 % of the rows (local R: 16 tasks of
+# 125,000 rows, 3.55 MB each). A non-null double, which LZ4 can't shrink, in place of a zero word: +8 bytes.
+COLLECT_REF_ROW_BYTES = 28.41
+COLLECT_REF_NULL_SPEND = 0.70
+COLLECT_DOUBLE_BYTES = 8.0
+# [norm] Encoding the rows (UnsafeRow copy + LZ4 at ~500 MB/s per core), per uncompressed byte.
+COLLECT_ENCODE_NS_PER_BYTE = 2.0
+# [ref] Serializing a large DirectTaskResult on the executor: 3-6 ms per 3.55 MB (local R).
+RESULT_SER_NS_PER_BYTE = 1.4
+# [ref] An indirect result, from the end of the task's run to the driver's TaskGettingResult: the MemoryStore
+# put, its block status reported to the driver, the StatusUpdate (local: 6-15 ms per 3.55 MB when a getter
+# thread was free; ref07: 35-114 ms per 9.3 MB). The executor's core is free from the StatusUpdate on.
+RESULT_PUT_MS = (3, 12)
+RESULT_PUT_NS_PER_BYTE = 3.0
+# [ref] The fetch: the first one from an executor opens a connection to its BlockManager (local: "Successfully
+# created connection ... after 46 ms"; ref07's first fetches 57-136 ms per 9.3 MB), then 12-27 ms per 3.55 MB
+# (local), deserialization on the driver included.
+RESULT_FETCH_CONNECT_MS = (20, 60)
+RESULT_FETCH_FIXED_MS = (2, 6)
+RESULT_FETCH_MBPS = 200
+# [ref] The driver after a non-Arrow toPandas job (collectToPython): decoding every row into the result array
+# before the SQL execution ends (local R: 135 ns per row, job end -> SQLExecutionEnd), then, in Python, reading
+# the pickled rows from the JVM's socket into Rows and pandas.DataFrame.from_records (25,261 ns per row, SQL end
+# -> DataFrame). Driver-side costs measured on the local box are used unscaled (as the Python costs, ADR-061).
+COLLECT_DECODE_NS_PER_ROW = 135
+TOPANDAS_PY_NS_PER_ROW = 25_261
+# [ref] createDataFrame of a pandas DataFrame without Arrow, in the Python driver: records, schema inference over
+# every row, toInternal, pickling the batches to the JVM (local R: 19,287 ns per row, median of two rounds).
+CREATE_DATAFRAME_PY_NS_PER_ROW = 19_287
+# [ref] The engagement score of CRM-2290 (pandas `apply(engagement_score, axis=1)`: 14,009 ns per row, local R)
+# and its tiers (`pd.cut`, vectorized: 156 ns per row).
+ENGAGEMENT_APPLY_PY_NS = 14_009
+ENGAGEMENT_TIERS_PY_NS = 156
+# [norm] The same score in Spark (four CASE WHENs, least, code-generated), per row.
+ENGAGEMENT_NATIVE_NS = 60.0
+# [spark] parallelize's batches (`min(len // numSlices, 1024)` rows, pickled per batch).
+PICKLE_BATCH_ROWS = 1_024
+# [ref] Pickled bytes per row of the score table (customer_id, events, spend, score, tier) in those batches:
+# 30.54 (a 14,902 KiB task for 499,712 rows, local R; spend null in 70 % of the rows); a float (BINFLOAT, 9 bytes)
+# instead of None: +8.
+PICKLE_REF_ROW_BYTES = 30.54
+PICKLE_DOUBLE_BYTES = 8.0
+# [ref] What else a task's serialized form holds (the toPandas tasks: 9,741 bytes, local).
+TASK_BASE_BYTES = 9_700
+# [spark] TaskSetManager.TASK_SIZE_TO_WARN_KIB: "Stage N contains a task of very large size", once per stage.
+TASK_SIZE_WARN_BYTES = 1000 * 1024
+# [ref] Deserializing a task that carries its data (44-55 ms for the 14.9 MB tasks against 2-18 ms, local).
+TASK_DESER_NS_PER_BYTE = 2.7
+# [norm] A LaunchTask message from the driver's endpoint to the executor (10 GbE, one stream).
+TASK_LAUNCH_MBPS = 110
+# [ref] The driver serializing such a task before it launches the next (TaskSetManager.resourceOffer: the launch
+# times of the 14.9 MB tasks 9-27 ms apart, local).
+TASK_SERIALIZE_NS_PER_BYTE = 1.4
+# [ref] Per row of a createDataFrame slice: the Python worker re-pickling the rows (PythonRDD of
+# _to_java_object_rdd: `PythonRunner: Times` finish 986-1,077 ms per ~500,000 rows, local) and, on the task
+# thread, Pyrolite unpickling + makeFromJava (Executor CPU Time 693-749 ms per ~500,000 rows with the Parquet
+# writer); the two overlap (the worker runs ahead of the task thread).
+PY_RDD_NS_PER_ROW = 2_000
+LOCAL_ROWS_JVM_NS_PER_ROW = 1_400
 
 # ============================================================================ PySpark RDD API (Phase 2 tiny app)
 

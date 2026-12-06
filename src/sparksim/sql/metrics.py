@@ -16,6 +16,7 @@ ones Spark reports. Sum metrics are reported when non-zero; size, timing and nsT
     Exchange (read side)  local/remote blocks and bytes, records read, fetch wait time, remote reqs
                           duration, reported on the *upstream* Exchange node by tasks that fetched blocks
     Execute Insert...     task commit time
+    Scan ExistingRDD      number of output rows
 
 Timings come from the cost model's per-operator CPU work, scaled to the task's wall clock (host speed,
 noise, GC). They nest the way Spark measures them: a WholeStageCodegen's duration and an aggregate's
@@ -44,6 +45,7 @@ from .nodes import (
     InputAdapter,
     Project,
     QueryStage,
+    RDDScan,
     ShuffleExchange,
     Sort,
     SortMergeJoin,
@@ -82,7 +84,7 @@ def task_updates(stage_root: SparkPlan, res: TaskResult) -> list[tuple[int, int]
 
     def elapsed(n: SparkPlan) -> float:
         """Wall time from the start of the stage's pipeline until `n` is exhausted."""
-        if isinstance(n, (FileSourceScan, InMemoryTableScan)):
+        if isinstance(n, (FileSourceScan, InMemoryTableScan, RDDScan)):
             return read_ms(n)
         if isinstance(n, TableCacheQueryStage):
             return read_ms(n.plan)
@@ -128,7 +130,7 @@ def task_updates(stage_root: SparkPlan, res: TaskResult) -> list[tuple[int, int]
                 put(n, "avgHashProbe", 10 * (1.0 + t.rows_out / cap))
             if t.spill:
                 put(n, "spillSize", t.spill)
-        elif isinstance(n, InMemoryTableScan):
+        elif isinstance(n, (InMemoryTableScan, RDDScan)):
             put(n, "numOutputRows", srcs[id(n)].rows)
         elif isinstance(n, TableCacheQueryStage):
             visit(n.plan, n)

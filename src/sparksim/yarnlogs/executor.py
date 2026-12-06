@@ -59,6 +59,7 @@ class _State:
     threads: dict[int, int] = field(default_factory=dict)  # task id → id of the task launch thread running it
     opened: set = field(default_factory=set)  # executor-wide UDF resources opened so far (sql.expr.Func)
     py_idle: list[int] = field(default_factory=list)  # when each idle Python worker was released (its last task)
+    results: list[tuple[int, int]] = field(default_factory=list)  # task results held: (removed at, bytes)
     arrow: bool = False  # the JVM's Arrow allocator is set up (its first Arrow UDF task logs it)
 
 
@@ -244,7 +245,8 @@ def _task_header(log: ContainerLog, run: AppRun, ex: Executor, stage: StageRecor
     """Receive the task, deserialize it: the first task of a stage on this JVM fetches the task binary;
     the stage's other tasks wait for it and for the first task's code generation (one class cache)."""
     res = tk.result
-    recv = tk.launch + max(1, int(res.scheduler_delay_ms * 0.3))
+    # (an indirect result's put comes at the end, after the run)
+    recv = tk.launch + max(1, int((res.scheduler_delay_ms - res.result_put_ms) * 0.3))
     log.info(recv, "YarnCoarseGrainedExecutorBackend", f"Got assigned task {tk.task_id}")
     log.info(recv, "Executor", f"Running {_name(tk)}")
     if stage.epoch > st.epoch:
@@ -371,6 +373,7 @@ def _task_work(log, run: AppRun, ex: Executor, w: _Work, st: _State, rng: random
     plan = stage.plans[tk.partition]
     span = max(1, run_end - t)
     py_node = _python_node(stage) if res.python is not None else None
+    py_rdd = res.python is not None and py_node is None  # createDataFrame's PythonRDD: a PythonRunner, no SQL node
     if py_node is not None and py_node.arrow and not st.arrow:  # ArrowPythonRunner's first RootAllocator in this JVM
         st.arrow = True
         log.info(t, "BaseAllocator", "Debug mode disabled.")
@@ -408,10 +411,31 @@ def _task_work(log, run: AppRun, ex: Executor, w: _Work, st: _State, rng: random
     if isinstance(spec.sink, CacheSink) and res.cached_block is not None and finished:
         _cache_block_lines(log, run, ex, st, spec.sink.relation, tk, run_end)
     if py_node is not None and finished:
-        _python_times(log, py_node, res, w, st)
-    if finished:
+        tail = m.shuffle_write.write_time / 1e6 if m.shuffle_write is not None else 0.0
+        _python_times(log, "ArrowPythonRunner" if py_node.arrow else "PythonUDFRunner", res, w, st, tail)
+    elif py_rdd and finished:  # the worker's last batch, then the task thread's last rows and the file's commit
+        _python_times(log, "PythonRunner", res, w, st, res.commit_ms + res.sink_cpu_ns / 1e6 * 0.05)
+    if finished and res.indirect:
+        _indirect_result(log, run, ex, tk, st, run_end + res.serialize_ms + res.result_put_ms)
+    elif finished:
         log.info(run_end + res.serialize_ms, "Executor", f"Finished {_name(tk)}. {m.result_size} bytes result sent "
                  "to driver")
+
+
+def _indirect_result(log, run: AppRun, ex: Executor, tk: TaskRecord, st: _State, t: int) -> None:
+    """A result above spark.task.maxDirectResultSize: `BlockManager.putBytes` stores it as `taskresult_<tid>`
+    (MEMORY_AND_DISK_SER) and reports it to the driver, then the StatusUpdate carries an IndirectTaskResult. The
+    driver removes the block once it has fetched it (reference/local/driver_bottleneck.txt)."""
+    size = tk.result.metrics.result_size
+    st.results = [(r, b) for r, b in st.results if r > t]
+    free = ex.max_memory - st.storage - sum(b for _, b in st.results) - size
+    st.results.append((tk.finish + 2, size))
+    log.info(t - 1, "MemoryStore", f"Block taskresult_{tk.task_id} stored as bytes in memory (estimated size "
+             f"{bytes_to_string(size)}, free {bytes_to_string(free)})")
+    log.info(t, "Executor", f"Finished {_name(tk)}. {size} bytes result sent via BlockManager)")
+    if st.echo is not None:
+        st.echo.append((t, "taskresult_added", (tk, size, ex, free)))
+        st.echo.append((tk.finish + 2, "taskresult_removed", (tk, size, ex, free + size)))
 
 
 def _python_node(stage: StageRecord):
@@ -426,15 +450,13 @@ def _python_node(stage: StageRecord):
     return None
 
 
-def _python_times(log, node, res, w: _Work, st: _State) -> None:
+def _python_times(log, runner: str, res, w: _Work, st: _State, tail: float) -> None:
     """`PythonRunner`'s timing line when the worker has sent its last result, before the task's shuffle write
     finishes: boot = the worker's start - the task's, init = its command read (+ the idle gap of a reused worker,
     whose boot is minus that gap: the worker's loop starts again right after its previous task), finish = the
     rows (worker.py's report_times; ref06 and reference/local/python_udf.txt). A finished task's worker goes back
     to the executor's idle queue; the next task takes the one idle longest (PythonWorkerFactory, FIFO)."""
     py = res.python
-    m = res.metrics
-    tail = m.shuffle_write.write_time / 1e6 if m.shuffle_write is not None else 0.0
     end = max(w.work_start, w.run_end - int(tail))
     start = w.work_start
     if py.fresh:
@@ -448,7 +470,6 @@ def _python_times(log, node, res, w: _Work, st: _State) -> None:
         boot = released - start
         init = -boot + round(py.init_ms)
     total = end - start
-    runner = "ArrowPythonRunner" if node.arrow else "PythonUDFRunner"
     log.info(end, runner, f"Times: total = {total}, boot = {boot}, init = {init}, finish = {total - boot - init}")
     st.py_idle.append(end)
 
@@ -659,7 +680,9 @@ def _write(log, run, ex, stage, tk, st: _State, t: int, opened: int, run_end: in
     cmd = _write_command(stage)
     table_root = cmd.output_path if cmd is not None else sink.path.rsplit("/", 1)[0]
     job_uuid = getattr(stage, "_job_uuid", None)
-    dynamic = run.conf.get("spark.sql.sources.partitionOverwriteMode", "static") == "dynamic"
+    # dynamicPartitionOverwrite needs partition columns to overwrite (InsertIntoHadoopFsRelationCommand)
+    dynamic = (run.conf.get("spark.sql.sources.partitionOverwriteMode", "static") == "dynamic"
+               and (cmd is None or bool(cmd.partition_columns)))
     out = f"{table_root}/.spark-staging-{job_uuid}" if dynamic else table_root
     for _ in range(2):
         log.info(t, "FileOutputCommitter", "File Output Committer Algorithm version is 1")
