@@ -35,6 +35,22 @@ def py4j_callsite(action: str) -> tuple[str, str]:
     return f"{action} at NativeMethodAccessorImpl.java:0", "\n".join([frame, *_PY4J_TAIL])
 
 
+# Dataset actions PySpark runs inside `SCCallSiteSync` → the Scala frame Py4J calls into (Spark 3.5.9,
+# reference/local/driver_bottleneck.txt).
+_DATASET_FRAMES = {
+    "toPandas": "org.apache.spark.sql.Dataset.collectToPython(Dataset.scala:4146)",
+}
+PYTHON_CALLSITE_ACTIONS = frozenset(_DATASET_FRAMES)
+
+
+def python_callsite(action: str, script: str, line: int) -> tuple[str, str]:
+    """(short form, long form) for an action PySpark wraps in `SCCallSiteSync`: the short form, set as the job's
+    `callSite.short` property, is the PySpark function and the line of the script that called it
+    (`traceback_utils.first_spark_call`; the script's absolute path, as CPython 3.9+ reports `__main__`'s); the long
+    form stays the JVM stack."""
+    return f"{action} at {script}:{line}", "\n".join([_DATASET_FRAMES[action], *_PY4J_TAIL])
+
+
 BROADCAST_SHORT = "$anonfun$withThreadLocalCaptured$1 at FutureTask.java:264"
 BROADCAST_LONG = "\n".join([
     "org.apache.spark.sql.execution.SQLExecution$.$anonfun$withThreadLocalCaptured$1(SQLExecution.scala:219)",

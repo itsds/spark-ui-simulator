@@ -210,8 +210,8 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
 | ✅ | 15 Skewed / small-file output | done (ADR-054, ADR-055) |
 | ✅ | 13 Missing cache / recomputation | done (ADR-056, ADR-057, ADR-058) |
 | ✅ | 10 Python UDF bottleneck | done (ADR-059, ADR-060, ADR-061) |
-| **next** | **11 Driver bottleneck** | driver-side time between jobs, `collect` / `toPandas` result sizes (ref07 has it for real) |
-| 10 | 08 GC pressure | a GC model that reacts to heap occupancy (object-heavy rows, cached deserialized data) |
+| ✅ | 11 Driver bottleneck | done (ADR-062, ADR-063, ADR-064) |
+| **next** | **08 GC pressure** | a GC model that reacts to heap occupancy (object-heavy rows, cached deserialized data) |
 | 11 | 14 YARN queue starvation | queue capacity and other tenants in the RM model, a slow executor ramp-up |
 | 12 | ★ Capstone(s) | 2–3 faults combined, red herrings |
 
@@ -376,6 +376,31 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
   - [ ] Calibration (ADR-061): the JVM's [norm] costs are ~4.2x the local box (e.g. `PARSE_NS` 2,100 against 546
         locally) while the Python costs are [ref] unscaled, which understates Python's share of a stage. Scaling one
         side re-baselines every scenario (or S10's numbers): a session of its own, with ADR-053's and ADR-058's
+- [x] 11 Driver bottleneck (`11-driver-bottleneck`, ADR-064): release 2.9 (CRM-2290) scores every paying customer
+      in pandas on the driver (workload param `crm_scores`): toPandas of 6,705,593 rows (217.8 MiB of task
+      results, 165 of 166 through the executors' BlockManagers and 4 getter threads), `apply(engagement_score,
+      axis=1)`, `pd.cut`, `createDataFrame(pdf)` and a write; ~60 µs per row on one core while 160 cores wait; a
+      6.7-min gap between a 1-s and a 2-s job on the Event Timeline, 6 min 43 s without a driver log line, the
+      large-task WARN (1454 KiB); 9.0 → 15.8 min; 16 evidence values (`tests/test_scenario11_hs.py`); the score as
+      Spark expressions verified as the fix (9.1 min), 80 executors and a 16g driver as non-fixes (the same gap)
+  - [x] Checked on real Spark 3.5.9 (ref07 + local run, `reference/local/driver_bottleneck.py` + `.txt`,
+        ADR-062): non-adaptive plans without an exchange, `Scan ExistingRDD`, `collectToPython`'s job, call site
+        and RDDs, `createDataFrame`'s RDD chain and slices, indirect results (BlockManager, getter threads,
+        TaskGettingResult, the driver's and executors' lines), the large-task WARN, the cost per row of each
+        Python step with Arrow off and on, the native fix's plan and values, the maxResultSize abort
+  - [x] Simulator (ADR-063): static (non-AQE) executions, `to_pandas` / `create_dataframe` in the DataFrame DSL,
+        collect results and their size, indirect results through a 4-thread getter pool (the core freed at the
+        StatusUpdate), `spark.driver.maxResultSize` (refused past it), driver-side Python time between queries,
+        tasks that carry pickled rows (launch serialization, deserialization, a Python worker per task), Python call
+        sites, the container log lines
+  - [ ] Arrow's `toPandas` / `createDataFrame` (`collectAsArrowToPython`, ArrowRDD) and `mapInPandas`, so S11's
+        Arrow and `mapInPandas` answers are simulated, not quoted from the local run
+  - [ ] The `maxResultSize` abort as a failure path (job and app failure, the TaskSetManager ERROR lines, the
+        killed tasks; local variant M has the real lines)
+  - [ ] Found this session, pre-existing (each changes every scenario's log, so with the re-baseline session):
+        `spark.read.parquet`'s schema-inference job (the 1-task `parquet` job after each write in the local log),
+        the `PythonAccumulatorV2: Connected to AccumulatorServer` driver line, and broadcast builds' results above
+        1 MiB going through the BlockManager (indirect)
 - [ ] the rest, in the order above
 
 ## Backlog (later)

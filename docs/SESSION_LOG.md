@@ -863,3 +863,66 @@ what was done, what's next, gotchas.
 - **Still open:** Python nodes in a join's build side, workers' memory (`spark.executor.pyspark.memory` /
   overhead), `spark.python.worker.reuse=false`, struct-returning UDFs, MapInPandas / grouped pandas UDFs, the
   re-baselines above.
+
+## 2026-12-06 — Phase 10: Scenario 11 (driver bottleneck), driver-side work
+
+- **Done:**
+  - PR #20 (Scenario 10) merged; the branch started from main at its merge. This session did Scenario 11, next in
+    the roadmap's order.
+  - ref07 first: its call sites (`collect` / `toPandas at <container dir>/ref07_driver_bound.py:<line>`), three
+    `TaskGettingResult` events and the gaps of its `time.sleep` loop. Not enough: Arrow on, too few rows for a cost
+    per row, no `createDataFrame`. So a local run (ADR-062): `reference/local/driver_bottleneck.py` and its output
+    `driver_bottleneck.txt`, local[4], 2 M customers, variants:
+    - R, the release with Arrow off;
+    - A, with Arrow on;
+    - N, the score as Spark expressions;
+    - X, `mapInPandas`;
+    - M, toPandas past `maxResultSize=16m`.
+
+    It shows the non-adaptive plans, `collectToPython`'s job and call site, `createDataFrame`'s RDDs, indirect
+    results and their log lines, the large-task WARN, the cost per row of each Python step, and N's identical
+    scores.
+  - Simulator (ADR-063):
+    - static executions (no AQE without an exchange);
+    - `to_pandas` / `create_dataframe` in the DSL;
+    - collect results sized by rows, indirect above 1 MiB through 4 getter threads (the core freed at the
+      StatusUpdate, `TaskGettingResult`);
+    - `spark.driver.maxResultSize` (from conf; refused past it);
+    - the Python driver's time between queries (`AppRun.driver_work`);
+    - tasks that carry pickled rows (serialized one after another at launch, deserialized, a Python worker each);
+    - `toPandas` call sites;
+    - executor and driver log lines (MemoryStore / BlockManagerInfo taskresult, TransportClientFactory, the WARN,
+      `PythonRunner: Times:`);
+    - calibration's "results to the driver, driver-side work" section [ref]/[norm]/[spark];
+    - workload param `crm_scores` (`none`, `pandas`, `native`).
+
+    All 13 existing scenarios regenerate byte-identical: 2,691 event-log and container-log files, checked
+    against a build of main.
+  - Scenario 11 (ADR-064): release 2.9 (CRM-2290) scores every buyer in pandas on the driver.
+    - Last good 2026-12-11 (app 55036, 9.0 min); incident 2026-12-12 (app 55217, 15.8 min).
+    - 6,705,593 rows, 217.8 MiB of results (165 of 166 indirect); a 6.7-min gap between job 8 (toPandas, 1 s) and
+      job 9 (2 s); 6 min 43 s without a driver log line; executors' task time 21.2 → 21.3 h.
+    - Ticket: the Airflow SLA, CRM's thanks, the dashboard's flat task time. The channel: "only a 1-s and a 2-s
+      job", "YARN was slow", a 16g driver, 80 executors, Arrow, and "Black Friday?".
+    - 8 hints, and a solution with 16 evidence values (`scripts/evidence.py` S11, `tests/test_scenario11_hs.py`),
+      the fix and the non-fixes, and an interview answer.
+    - `tests/test_scenario11.py` (14 tests): the cause, the params, the local reference against the calibration,
+      the plans, RDDs and call sites against real Spark's, the gap and what fills it, indirect results and the
+      getter pool, the tasks' rows, the container logs, the native fix (9.1 min), 80 executors / a 16g driver
+      (the same gap), the maxResultSize refusal.
+  - Docs: ROADMAP, SCENARIOS, README, ARCHITECTURE, CLAUDE.md (layout line), ADR-062–064.
+  - `uv run pytest`: 426 passed (408 unit in 11 min + 18 integration in 10.5 min); `uv run ruff check .` clean.
+- **Next:** 08 GC pressure (a GC model that reacts to heap occupancy). The re-baseline session still waits (ADR-053's
+  per-file cost, ADR-058's shuffle blocks, ADR-061's [norm] vs [ref] gap, explain after a replan), now with this
+  session's pre-existing finds: the schema-inference job of `spark.read.parquet`, the `PythonAccumulatorV2` driver
+  line, and broadcast results above 1 MiB going indirect.
+- **Gotchas:**
+  - Spark's UI has no "driver busy" metric. Driver time is the app's duration minus the time some job ran
+    (`scripts/evidence.py` `_s11_busy`), and silence in the driver's stderr.
+  - The REST API's sub-paths of a YARN app need the attempt (`/applications/<id>/1/sql`); `hs_api.py` adds it.
+  - A plan's first Details block starts after three newlines: split on `\n\n` leaves a leading `\n`.
+  - The local log has no committer lines in YARN cluster mode either (log4j levels): don't add them to the driver.
+  - `defaultParallelism` on YARN is the total executor cores (160): `createDataFrame`'s slice count.
+  - The harness required branch `claude/awesome-cerf-rovw9g`.
+- **Still open:** Arrow's toPandas / createDataFrame and `mapInPandas` (S11 quotes the local measurements), the
+  maxResultSize abort as a failure path, the driver's memory (heap and the Python process), `collect()` of Rows.

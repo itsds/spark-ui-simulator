@@ -58,7 +58,7 @@ from ..eventlog import (
     TaskStart,
     UnpersistRDD,
 )
-from ..eventlog.events import Event
+from ..eventlog.events import Event, TaskGettingResult
 from ..eventlog.ordering import java_properties, java_properties_order
 from ..eventlog.reasons import Resubmitted
 from ..eventlog.timeline import Timeline
@@ -225,6 +225,9 @@ def build_events(run: AppRun) -> list[Event]:
         elif kind == "task_start":
             tk = obj
             tl.add(t, TaskStart(tk.stage_id, tk.attempt, _task_info(tk)))
+        elif kind == "task_getting_result":  # a TaskResultGetter thread starts fetching an indirect result
+            tk = obj
+            tl.add(t, TaskGettingResult(_task_info(tk)))
         elif kind == "task_end":
             tl.add(t, _task_end(ledger, obj))
         elif kind == "task_resubmitted":  # the same TaskInfo as its success, no metrics (ref10, ref12)
@@ -269,7 +272,8 @@ def _executor_resources(run: AppRun) -> dict[str, ExecutorResourceRequest]:
 def _task_info(tk: TaskRecord, finish: int = 0, accums=None) -> TaskInfo:
     ended = bool(finish)
     return TaskInfo(tk.task_id, tk.index, tk.task_attempt, tk.partition, tk.launch, tk.executor.id,
-                    tk.executor.host.name, tk.locality, speculative=tk.speculative, finish_time=finish,
+                    tk.executor.host.name, tk.locality, speculative=tk.speculative,
+                    getting_result_time=tk.getting_result, finish_time=finish,
                     failed=ended and tk.failure is not None, killed=ended and tk.killed is not None,
                     accumulables=accums or [])
 

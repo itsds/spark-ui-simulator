@@ -88,6 +88,7 @@ class Launch:
     kill_at: int | None = None  # when the executor acts on the first kill (KILLED reaches the driver)
     kill_reason: str | None = None  # TaskKilled reason it ended with
     ended: bool = False
+    fetching: bool = False  # its executor reported it finished; the driver is fetching its result (indirect)
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,12 @@ class TaskSet:
     on_removed: Callable[[], None] | None = None  # an aborted task set left the pool (no attempt running)
     on_resubmitted: Callable[[Launch], None] | None = None  # a finished map task lost its output (no ESS)
     on_fetch_failed: Callable[[Launch], None] | None = None  # an attempt ended with FetchFailed
+    # at the attempt's StatusUpdate: when the driver will have fetched its result from the executor's
+    # BlockManager (an indirect result), or None (the result came with the update)
+    on_result: Callable[[Launch], int | None] | None = None
+    # the driver's time to serialize a task before it can launch the next one (TaskSetManager.resourceOffer),
+    # per task index, when that is more than a moment (a task that carries its data)
+    serialize_ms: Callable[[int], float] | None = None
     shuffle_map: bool = False  # ShuffleMapTasks: their output lives on the executor that ran them
     # per task index: the executor caching its partition (ExecutorCacheTaskLocation), or none; empty: no task has one
     pref_executors: list[str | None] = field(default_factory=list)
@@ -237,6 +244,7 @@ class TaskScheduler:
         self.started = False
         self._revive_at: int | None = None
         self.launch_log: list[Launch] = []
+        self.fetching: dict[int, Launch] = {}  # task id -> attempt whose result the driver is fetching
 
     # ------------------------------------------------------------------ executors
 
@@ -262,6 +270,9 @@ class TaskScheduler:
 
         Returns the lost running attempts (their `on_fail` has been called).
         """
+        if any(a.executor.id == eid for a in self.fetching.values()):
+            raise NotImplementedError(f"executor {eid} lost while the driver fetched a task result from it "
+                                      "(TaskResultLost) is not modelled")
         running = self.running.pop(eid, {})
         self.executors.pop(eid, None)
         self.free.pop(eid, None)
@@ -576,6 +587,7 @@ class TaskScheduler:
         self.rng.shuffle(offers)
         avail = {e: self.free[e] for e in offers}
         launched_this_round = 0
+        serializing = 0.0  # the driver's time serializing large tasks this round (their launch times follow it)
         for ts in list(self.tasksets):
             if not ts.has_pending:
                 continue
@@ -592,8 +604,10 @@ class TaskScheduler:
                             continue
                         idx, loc, spec = got
                         avail[eid] -= 1
-                        self._launch(ts, idx, eid, loc, now + launched_this_round // 4, spec)
+                        self._launch(ts, idx, eid, loc, now + launched_this_round // 4 + int(serializing), spec)
                         launched_this_round += 1
+                        if ts.serialize_ms is not None:
+                            serializing += ts.serialize_ms(idx)
                         at_level = True
                         best = loc if best is None else min(best, loc)
                     launched_any |= at_level
@@ -644,6 +658,11 @@ class TaskScheduler:
         if a.ended:
             return
         ts = a.taskset
+        if ts.on_result is not None and not a.fetching:
+            done = ts.on_result(a)
+            if done is not None:
+                self._status_update(a, done)
+                return
         if a.killed_by_other:  # its copy succeeded first; the kill came too late to stop it
             a.kill_reason = "Finish but did not commit due to another attempt succeeded"
             self._end_killed(a)
@@ -653,7 +672,10 @@ class TaskScheduler:
         assert not ts.succeeded[a.index], f"task {a.index} of stage {ts.stage_id} succeeded twice"
         a.ended = True
         eid = a.executor.id
-        del self.running[eid][a.task_id]
+        if a.fetching:  # its core was freed at the StatusUpdate
+            del self.fetching[a.task_id]
+        else:
+            del self.running[eid][a.task_id]
         self._stop_running(ts, a)
         ts.succeeded[a.index] = True
         ts.winner[a.index] = a
@@ -669,11 +691,29 @@ class TaskScheduler:
             self.kill(other, "another attempt succeeded", interrupt=True)
         ts.on_finish(a)
         self._maybe_remove(ts)  # an attempt of an aborted task set that finished before its kill landed
-        self.free[eid] += 1
+        if not a.fetching:
+            self.free[eid] += 1
         if ts.num_done == ts.num_tasks and not ts.aborted and not ts.fetch_failed:
             ts.zombie = True
             self.tasksets.remove(ts)
             ts.done.fire()
+        if not a.fetching:
+            gap = self.rng.randint(*cal.RELAUNCH_GAP_MS)
+            self.sim.after(gap, self._offer, [eid], False)
+
+    def _status_update(self, a: Launch, done: int) -> None:
+        """The executor reported the attempt FINISHED with an IndirectTaskResult: the driver frees its core and
+        offers it again (`CoarseGrainedSchedulerBackend` on the StatusUpdate) while a TaskResultGetter thread fetches
+        the result; the attempt succeeds when the fetch ends (at `done`)."""
+        if a.killed_by_other or a.kill_at is not None:
+            raise NotImplementedError("an attempt killed while its result was being fetched is not modelled")
+        eid = a.executor.id
+        del self.running[eid][a.task_id]
+        a.fetching = True
+        self.fetching[a.task_id] = a
+        a.finish_time = done
+        self.sim.at(done, self._finish, a)
+        self.free[eid] += 1
         gap = self.rng.randint(*cal.RELAUNCH_GAP_MS)
         self.sim.after(gap, self._offer, [eid], False)
 
@@ -716,6 +756,8 @@ class TaskScheduler:
         only replaces the reason (`TaskRunner.kill` overwrites `reasonIfKilled`)."""
         if a.ended:
             return
+        if a.fetching:
+            raise NotImplementedError("killing an attempt whose result the driver is fetching is not modelled")
         now = self.sim.now
         a.kill_reqs.append((now, reason))
         a.kill_reason = reason

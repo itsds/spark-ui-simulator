@@ -233,7 +233,32 @@ class CacheSource:
     node: object = field(default=None, compare=False)  # InMemoryTableScan
 
 
-Source = ScanSource | ShuffleSource | CacheSource
+@dataclass(frozen=True)
+class LocalRowsSource:
+    """Rows the driver program handed to `spark.createDataFrame` without Arrow (`_createFromLocal`): pickled on the
+    driver in batches of 1,024 rows (`BatchedSerializer`), read into a ParallelCollectionRDD whose partitions are
+    slices of those batches (`defaultParallelism` of them). Each task carries its slice in its serialized form,
+    and a Python worker re-pickles its rows (the PythonRDD of `_to_java_object_rdd`) before the JVM unpickles
+    them (Pyrolite) and converts them to rows (`applySchemaToPythonRDD`)."""
+
+    name: str  # the DataFrame it was created from (`SparkSession.collected`)
+    rows: int
+    pickled_row_bytes: float  # bytes per row in the pickled batches
+    row_bytes: int  # UnsafeRow bytes per row once converted
+    node: object = field(default=None, compare=False)  # sql.nodes.RDDScan
+
+    def slices(self, num_slices: int) -> list[int]:
+        """Rows per slice: `ParallelCollectionRDD.slice` of the list of batches (the last batch may be short)."""
+        batch = cal.PICKLE_BATCH_ROWS
+        batches = -(-self.rows // batch)
+        out = []
+        for i in range(num_slices):
+            a, b = i * batches // num_slices, (i + 1) * batches // num_slices
+            out.append(max(0, min(b * batch, self.rows) - a * batch))
+        return out
+
+
+Source = ScanSource | ShuffleSource | CacheSource | LocalRowsSource
 
 
 @dataclass(frozen=True)
@@ -279,7 +304,13 @@ class BroadcastSink:
 
 @dataclass(frozen=True)
 class ResultSink:
+    """Rows returned to the driver. `collect`: a Dataset action's `executeCollect` (each task's rows, encoded as
+    UnsafeRows and compressed, are its result: above `spark.task.maxDirectResultSize` the driver fetches it from
+    the executor's BlockManager)."""
+
     bytes_per_row: float = 0.0
+    collect: bool = False
+    node: object = field(default=None, compare=False)  # the plan's root
 
 
 @dataclass(frozen=True)
@@ -321,8 +352,10 @@ class StageSpec:
 
     @property
     def python(self) -> bool:
-        """Its operators include a Python UDF node (its tasks run Python workers)."""
-        return any(op.kind == "python" for op in self.ops)
+        """Its operators include a Python UDF node, or it reads rows a Python driver handed over (its tasks run
+        Python workers)."""
+        return any(op.kind == "python" for op in self.ops) or any(isinstance(s, LocalRowsSource)
+                                                                    for s in self.sources)
 
     @property
     def parent_exchanges(self) -> list[str]:
