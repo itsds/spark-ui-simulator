@@ -1488,3 +1488,112 @@ Append new decisions at the bottom. Don't rewrite old ones; supersede them.
   4-core driver leave the gap as it is; past `maxResultSize` the simulator refuses.
 - **Consequences:** the channel's Arrow idea is answered with the local measurements (it would cut the gap to
   ~1.6 min), not a simulation, until Arrow's toPandas is modelled (ROADMAP). The dates follow Scenario 10's.
+
+## ADR-065 — GC pressure, checked against ref02 / ref04 and a local Spark 3.5.9 run
+
+- **Date:** 2026-12-06
+- **Status:** accepted
+- **Context:** Scenario 08 needs what GC pressure looks like in the UI: GC Time per task, stage and executor, the
+  executors' GC log lines, and the peak JVM memory metrics. The YARN references with heap use (ref02 spill, ref04
+  cache reuse) only show a heap with room: GC at 1–4 % of the run time, Minor GC only in the executor metrics, no
+  GC logging. One detail matters for the model: in ref02's stage 3, tasks 3 and 6 ran side by side on one executor
+  and both report 246 ms of GC Time. `Executor.TaskRunner` takes `computeTotalGcTime()` (the sum of every
+  GarbageCollectorMXBean's collection time) at the task's start and end: a task's GC Time is the JVM's.
+- **Decision:** a local-cluster run (`reference/local/gc_pressure.py` + `.txt`: separate executor JVMs, 2 × 2
+  cores, JDK 17, the tuning guide's `-verbose:gc -XX:+PrintGCDetails` flags, plus `-Xlog:gc*` with wall-clock
+  time). A: the enrichment with a cached `enriched` on four heap / fraction variants; B: a heap occupancy sweep
+  (cached strings at 2 GiB / fraction 0.9, a probe query twice per size); C: a UDF that memoizes a geo record per
+  IP address in a static map (`reference/local/memo_udf/MemoGeo.java`), 0–5.5 M entries per executor, a
+  `System.gc()` per step and the probe next to the map. Findings the simulator follows:
+  - **GC Time.** A task's GC Time is the sum of its executor's young, mixed and full pauses inside its window (271 of
+    280 probe tasks within 5 ms); Remark and Cleanup are not in it. Tasks in the same window report the same GC
+    Time (39 of 40 pairs). MinorGC* is the "G1 Young Generation" bean, MajorGC* "G1 Old Generation" (full GCs).
+  - **A cliff, not a slope.** With room on the heap GC stays at 2–4 % whatever the heap and fraction (A), and
+    the sweep's GC stays at 1–3 % while the cache grows to 1,100 of 1,573 MiB of unified memory, eden at its 5 %
+    floor. One step later (1,150 MiB) G1 has no room for eden: "To-space exhausted", "G1 Preventive
+    Collection", full compactions, GC 22–29 %, the probe twice as long.
+  - **Small objects.** C's map costs 299 bytes per entry (10 objects) and a full GC 234 ms per million entries
+    with 4 workers (~94 ms per million objects per thread, ~30x what a GiB of byte arrays costs). Up to 5 M
+    entries (1,462 MiB live of 2,048) the probe doesn't notice; at 5.5 M (1,597 MiB) it spends 25–36 % in GC: full
+    compactions of 1.5–1.8 s on average, mostly two in a row, every 8–10 s.
+  - **Allocation.** Executors allocate ~560 MiB per CPU-second of task time (the enrichment with its cache build).
+  - **Logs.** `-verbose:gc` on JDK 17 is `-Xlog:gc`: one `[uptime][info][gc]` line per pause, the concurrent cycles
+    and "To-space exhausted", in the container's stdout. PrintGCDetails maps to `-Xlog:gc*` (a deprecation warning,
+    a dozen lines per pause). The Environment tab shows the user's extraJavaOptions after Spark's JDK 17 module
+    options. Spark's 64 MiB execution pages are humongous objects.
+  - **Spark's side** (`TaskMemoryManager.allocatePage`, 3.5 source): an `OutOfMemoryError` while allocating a page
+    is caught, `Failed to allocate a page ({} bytes), try again.` is logged at WARN, the grant is kept as
+    acquired-but-unused and the consumer spills.
+- **Consequences:** sweep B's regime (cached CachedBatch buffers humongous on 1 MiB regions pin regions: short full
+  GCs every ~0.3 s) is not modelled: on a 16g executor's 8 MiB regions a column buffer would need 4 MiB to be
+  humongous. The model is calibrated on C's regime.
+
+## ADR-066 — The simulator's G1 model and user code's retained heap
+
+- **Date:** 2026-12-06
+- **Status:** accepted
+- **Context:** GC was a per-task share of CPU time (`GC_SHARE_MEDIAN`), blind to what the heap holds. Scenario 08
+  needs GC that reacts to heap occupancy, and heap that user code keeps outside Spark's memory manager.
+- **Decision:**
+  - **`model.g1.pressure`** turns an executor's state into its pauses: the old generation is the JVM's base, the
+    MemoryStore's blocks, the running tasks' execution pages (whole humongous regions: a 64 MiB page takes nine
+    8 MiB regions) and what user code retains; `free` = heap − old − G1's 5 % waste. While `free` leaves the usual
+    eden (15 % of the heap) nothing changes; below it eden shrinks to its 5 % floor after the 10 % reserve and young
+    GC time grows with sqrt(usual / eden); below the floor an allocation fails every `(heap − live) / (1.5 % of
+    the allocation rate)` and costs two full GCs of `(live GiB × 111 + retained objects / 1e6 × 94) ms / min(GC
+    threads, 8)`. On part C's setting it gives 26 % GC, 1.3-s full GCs every ~8 s (measured 25–36 %, 1.5–1.8 s, every
+    8–10 s; `tests/test_gc_model.py`).
+  - **Cost model.** Each task gets the pressure of its executor at launch (`TaskEnv.cached_bytes`,
+    `others_exec`, `retained_*`); the young factor scales its GC time and the full-GC share adds
+    `(cpu + gc) × share / (1 − share)`, the same share for every task in the JVM (ADR-065: GC Time is JVM-wide).
+    `TaskResult.gc_full_ms` / `gc_full_pause_ms` feed the executor metrics' MajorGC* (the full time over the
+    cores). A heap with no room for one more page raises `NotImplementedError` (OutOfMemoryError and the executor's
+    loss are not modelled).
+  - **The heap caps execution memory.** Spark's memory manager grants the task its pool share; when the heap can't
+    hold that many pages next to the cache and the retained objects, a task gets `room / cores` in whole pages
+    (`limit`): it spills at `limit` and logs `Failed to allocate a page (N bytes), try again.` (WARN, before the
+    spill line) once per page it couldn't get (`TaskResult.page_failures`).
+  - **Static result caches (`model.memo.StaticCache`).** `Func(cache=…)` marks a UDF that keeps every distinct
+    argument in a static map of its JVM. The runtime logs the rows each task passes to it (`AppRun.memo_log`); a
+    JVM's map holds `D (1 − (1 + n cv² / D)^(−1/cv²))` entries after `n` rows (gamma-spread frequencies), at
+    299 bytes / 10 objects each for the geo record (part C). `retained_heap(executor, t)` feeds the cost model,
+    the executor metrics' JVMHeapMemory and the GC log; the UDF's work per row drops with the hit rate
+    (`hit + new × (lookup + insert)`).
+  - **`spark.memory.fraction` / `storageFraction`** are read from the conf (unified memory, page size, the
+    MemoryStore's capacity in the driver log).
+  - **GC log** (`yarnlogs.gclog`): with `-verbose:gc` / `-Xlog:gc` in `spark.executor.extraJavaOptions` the
+    executor's stdout is its G1 log from the same state (young pauses each time the tasks fill eden, concurrent
+    cycles past IHOP with Remark / Cleanup, evacuation failures and paired full compactions in the cliff). It is a
+    log of the run, not the source of its numbers: a task's GC Time comes from the cost model, so the log's pauses
+    in its window don't add up to it exactly. `-Xlog:gc*` / PrintGCDetails raise `NotImplementedError`.
+  - **Byte identity.** Every new path draws random numbers or changes a value only with a cache, retained heap, a
+    non-default fraction, GC logging or a heap without its usual eden; the 14 existing scenarios regenerate byte
+    for byte.
+- **Not modelled:** sweep B's humongous-pinned regime, a bounded cache's misses once it is full (LRU), OOM,
+  `MappedPoolMemory` (the geo database's mapping is 0 in the executor metrics), and the JVM-wide semantics of the
+  executor metrics' MinorGC* (they sum the tasks' GC Time, which counts each pause once per running task): fixing
+  that changes every scenario's log (ROADMAP, re-baseline session).
+
+## ADR-067 — Scenario 08: an unbounded lookup cache in a shared UDF
+
+- **Date:** 2026-12-06
+- **Status:** accepted
+- **Context:** the backlog's 08 was "GC pressure: object-heavy rows, cached deserialized data". A cached DataFrame
+  is Spark's own memory (Storage Memory shows it, Scenario 13 has it), and Spark's rows are not object-heavy. The
+  classic production case is user code: a UDF or library that keeps objects alive in the executor JVM, which
+  Spark's memory manager doesn't know about.
+- **Decision:** a release as the cause (workload param `geo_cache`, no fault): dp-udfs 2.4.0 (PLAT-2207, released
+  2026-11-18 16:05) adds a static, never-evicted `ConcurrentHashMap` of IP address → city record to Scenario 03's
+  geo UDF, over its fix (2.3.2, one reader per JVM, `memoryOverhead=4g`). A day has 112 M distinct addresses in
+  4.4 billion events (CV 1.2); each executor's map reaches 13.4–14.1 GiB (~50 M entries) by the end of the scan.
+  Last good 2026-11-18 (app 50906, dt=2026-11-17, 7.2 min). Incident 2026-11-19 (app 51087, 10 min): stage 5
+  0.8 → 4.5 min with GC 37 % and 1282.4 GiB spilled at lower peak execution memory, all 40 executors red
+  (12.9–29.3 %), peak heap 16 GiB with nothing cached, paired 4.6–11.5 s full GCs in the executors' G1 logs (the job
+  runs with `-verbose:gc`), the scan faster (the cache's hits). 14 evidence values
+  (`tests/test_scenario08_hs.py`). Verified: pinning 2.3.2 is the fix (7.1 min); 24g heaps (6.6 min), 80 executors
+  (4.0 min) and 6,000 shuffle partitions (7.2 min) are stopgaps (a 20g heap goes red again on a 1.5x day, 6,000
+  partitions run out of heap on a 1.3x day); `spark.memory.fraction=0.4` (10.4 min, unchanged) and 2 cores
+  (12.4 min) are not fixes.
+- **Consequences:** the durable fix (a bounded cache) is argued, not simulated, until a bounded cache's hit rate
+  is modelled. The dates fall between Scenario 03 (2026-11-12) and Black Friday (2026-11-27), which the ticket uses
+  for the "more heap" question.

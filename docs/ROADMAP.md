@@ -211,8 +211,8 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
 | ✅ | 13 Missing cache / recomputation | done (ADR-056, ADR-057, ADR-058) |
 | ✅ | 10 Python UDF bottleneck | done (ADR-059, ADR-060, ADR-061) |
 | ✅ | 11 Driver bottleneck | done (ADR-062, ADR-063, ADR-064) |
-| **next** | **08 GC pressure** | a GC model that reacts to heap occupancy (object-heavy rows, cached deserialized data) |
-| 11 | 14 YARN queue starvation | queue capacity and other tenants in the RM model, a slow executor ramp-up |
+| ✅ | 08 GC pressure | done (ADR-065, ADR-066, ADR-067) |
+| **next** | **14 YARN queue starvation** | queue capacity and other tenants in the RM model, a slow executor ramp-up |
 | 12 | ★ Capstone(s) | 2–3 faults combined, red herrings |
 
 - [x] 05 Missed broadcast join (`05-missed-broadcast-join`, ADR-038): the script before its `F.broadcast()`
@@ -401,6 +401,34 @@ Order (12 sessions; the "needs" column is the simulator work before the scenario
         `spark.read.parquet`'s schema-inference job (the 1-task `parquet` job after each write in the local log),
         the `PythonAccumulatorV2: Connected to AccumulatorServer` driver line, and broadcast builds' results above
         1 MiB going through the BlockManager (indirect)
+- [x] 08 GC pressure (`08-gc-pressure`, ADR-067): dp-udfs 2.4.0 adds an unbounded static per-IP lookup cache to
+      Scenario 03's fixed geo UDF (workload param `geo_cache`); ~50 M entries, 13.4–14.1 GiB of each 16 GiB heap
+      outside Spark's memory manager; G1 runs out of eden: evacuation failures and paired 4.6–11.5 s full GCs, all
+      40 executors red (12.9–29.3 %), the join stage 0.8 → 4.5 min with GC 37 % and 1282.4 GiB spilled at lower peak
+      execution memory, peak heap 16 GiB with nothing cached; 7.2 → 10 min; 14 evidence values from the REST API
+      and the executors' G1 logs (`tests/test_scenario08_hs.py`); pinning 2.3.2 verified as the fix (7.1 min),
+      24g / 80 executors / 6,000 partitions as stopgaps (a 20g heap red again on a 1.5x day), `memory.fraction=0.4`
+      and 2 cores as non-fixes
+  - [x] Checked on real Spark 3.5.9 (ref02 + ref04, a local-cluster run `reference/local/gc_pressure.py` + `.txt`
+        with a memoizing Java UDF, `reference/local/memo_udf/`, ADR-065): GC Time = the JVM's young + mixed + full
+        pauses in the task's window, the same for tasks side by side; G1's cliff (nothing until eden has no room,
+        then full compactions); 299 bytes / 10 objects per map entry, 234 ms of full GC per million entries; the
+        `-verbose:gc` lines; `TaskMemoryManager`'s caught page OOM
+  - [x] Simulator (ADR-066): `model.g1` (eden, young factor, full-GC share and pause from the heap's occupancy),
+        `model.memo` (a UDF's static map per JVM: entries from rows and the argument's distribution), the heap
+        capping execution memory (page failures + spill), `spark.memory.fraction` / `storageFraction` from the
+        conf, executor metrics with retained heap and MajorGC*, executors' stdout G1 log with `-verbose:gc`;
+        the 14 existing scenarios byte-identical
+  - [ ] A bounded cache (LRU over the argument's distribution: hit rate and churn once full), so S08's durable
+        fix is simulated, not argued
+  - [ ] OutOfMemoryError (Java heap space) as a failure path: the executor's exit, its lost tasks, the
+        `SparkOutOfMemoryError` of a page that can't be granted (both `NotImplementedError` today)
+  - [ ] Sweep B's humongous-pinned regime (cached column buffers humongous on small regions: frequent short full
+        GCs)
+  - [ ] Found this session, pre-existing (each changes every scenario's log, so with the re-baseline session):
+        the executor metrics' MinorGCCount / MinorGCTime sum the tasks' GC Time (each JVM pause once per running
+        task, ~cores x the JVM's); `MappedPoolMemory` is 0 although the geo UDF memory-maps its 2.0 GiB database
+        (S03, S08)
 - [ ] the rest, in the order above
 
 ## Backlog (later)

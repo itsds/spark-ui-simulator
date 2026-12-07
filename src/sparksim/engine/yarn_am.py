@@ -239,8 +239,10 @@ class YarnAllocator:
             id=eid, host=host, container_n=n, container_id=self.app.container_id(n), cores=sz.cores,
             heap_bytes=sz.heap_bytes, allocated_at=t_alloc, registered_at=registered,
             block_manager_at=registered + rng.randint(*cal.EXECUTOR_BLOCK_MANAGER_MS),
-            block_manager_port=rng.randint(30000, 60999), max_memory=unified_memory_max(sz.heap_bytes),
+            block_manager_port=rng.randint(30000, 60999),
+            max_memory=unified_memory_max(sz.heap_bytes, self.run.memory_fraction),
             launched_at=launch, container_mb=self.container_mb, pid=rng.randint(9_000, 3_900_000),
+            memory_fraction=self.run.memory_fraction, storage_fraction=self.run.storage_fraction,
         )
         self.running[eid] = ex
         self.run.yarn_log.append((now, "am_launch", ex))

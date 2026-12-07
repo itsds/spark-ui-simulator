@@ -23,6 +23,7 @@ import random
 from dataclasses import dataclass, field
 
 from ..eventlog import InputMetrics, OutputMetrics, ShuffleReadMetrics, ShuffleWriteMetrics, TaskMetrics
+from ..model import g1
 from ..model.cluster import Executor
 from ..model.files import FilePartition
 from ..model.hdfs import HdfsFile
@@ -89,6 +90,15 @@ class TaskEnv:
     memory_per_task: int  # execution memory a task can get on this executor
     cache_local: bool = True  # a cache read on the executor that holds the block
     py_worker: str = ""  # a stage with Python UDFs: "fresh" (a new worker for this core) or "reused"
+    # the executor's heap at launch (model.g1): bytes its MemoryStore holds, execution memory of the other tasks,
+    # what user code keeps alive outside Spark's memory manager (bytes, objects: UDFs' static maps, model.memo)
+    cached_bytes: int = 0
+    others_exec: float = 0.0
+    retained_bytes: float = 0.0
+    retained_objects: float = 0.0
+    # functions with a static result cache, by the plan node that evaluates them: [(cache, rows its JVM evaluated
+    # before this task)]
+    memo: dict | None = None
 
 
 @dataclass
@@ -174,6 +184,9 @@ class TaskResult:
     # it (scheduler_delay_ms then ends with the StatusUpdate: the MemoryStore put included, the fetch not)
     indirect: bool = False
     result_put_ms: int = 0  # an indirect result: the MemoryStore put and its block update, part of scheduler_delay_ms
+    gc_full_ms: float = 0.0  # the part of jvm_gc_time in full GCs (a heap with no room left: model.g1)
+    gc_full_pause_ms: float = 0.0  # one of those full GCs
+    page_failures: int = 0  # pages the heap couldn't hold (TaskMemoryManager: "Failed to allocate a page")
 
     @property
     def duration_ms(self) -> int:
@@ -186,9 +199,9 @@ def footer_read(f: HdfsFile) -> int:
     return min(cal.PARQUET_FOOTER_READ, f.footer + 8) if f.footer else cal.PARQUET_FOOTER_READ
 
 
-def page_size(heap_bytes: int, cores: int) -> int:
+def page_size(heap_bytes: int, cores: int, memory_fraction: float = cal.MEMORY_FRACTION) -> int:
     """`spark.buffer.pageSize` default (MemoryManager.defaultPageSizeBytes)."""
-    max_exec = (heap_bytes - cal.RESERVED_MEMORY) * cal.MEMORY_FRACTION
+    max_exec = (heap_bytes - cal.RESERVED_MEMORY) * memory_fraction
     size = max_exec / cores / 16
     p = 1 << max(0, math.ceil(math.log2(max(1.0, size))))
     return int(min(cal.PAGE_SIZE_MAX, max(cal.PAGE_SIZE_MIN, p)))
@@ -215,7 +228,7 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     noise = lognormal(rng, cal.TASK_NOISE_SIGMA)
     io_speed = host.disk_speed  # local disks
     net = host.net_factor  # its NIC (1.0 unless the node is degraded)
-    page = page_size(ex.heap_bytes, ex.cores)
+    page = page_size(ex.heap_bytes, ex.cores, ex.memory_fraction)
     trace: list[OpTrace] = []
 
     cpu_ns = 0.0
@@ -307,11 +320,12 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
             if op.kind == "python":
                 raise NotImplementedError("a Python UDF node below a sort-merge join is not modelled")
             out = _apply(op, rows, None, ctx, plan)
-            cpu_ns += rows * op.ns_per_row
+            ns = _op_ns(op, rows, env)
+            cpu_ns += rows * ns
             mem = _op_memory(op, rows, out, rb, page)
             mem_side += mem
             side_ix.append(len(trace))
-            trace.append(OpTrace(op.kind, rows, out, op.node, rows * op.ns_per_row, mem))
+            trace.append(OpTrace(op.kind, rows, out, op.node, rows * ns, mem))
             rows, rb = out, op.out_row_bytes or rb
         sides[i] = (rows, rb)
     rows, rb = sides[0]
@@ -350,23 +364,40 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
             rows, rb = out, op.out_row_bytes or rb
             continue
         out = _apply(op, rows, rb, ctx, plan)
-        cpu_ns += rows * op.ns_per_row
+        ns = _op_ns(op, rows, env)
+        cpu_ns += rows * ns
         mem = _op_memory(op, rows, out, rb, page)
         mem_after = max(mem_after, mem)
         after_ix.append(len(trace))
-        trace.append(OpTrace(op.kind, rows, out, op.node, rows * op.ns_per_row, mem))
+        trace.append(OpTrace(op.kind, rows, out, op.node, rows * ns, mem))
         rows, rb = out, op.out_row_bytes or rb
     mem_need = max(mem_side, mem_after)
 
     # ---------------------------------------------------------------- spill (sort / aggregation over the task's share)
+    # Spark's memory manager grants the task its share of the execution pool; the heap may not hold that many
+    # pages when user code keeps objects outside the pool (model.memo). Then allocating a page throws
+    # OutOfMemoryError after G1's full GCs, TaskMemoryManager.allocatePage catches it ("Failed to allocate a page
+    # (... bytes), try again."), keeps the grant as acquired-but-unused and the task spills to make room. The
+    # executor's running tasks share what the heap holds alike (each a 1/cores share, whole humongous pages).
+    limit, page_failures = env.memory_per_task, 0
+    hum = g1.humongous_bytes(page, g1.region_size(ex.heap_bytes))
+    room = (ex.heap_bytes - cal.JVM_BASE_HEAP - env.cached_bytes - env.retained_bytes - hum) / ex.cores
+    if room < limit:
+        if room < hum:
+            raise NotImplementedError(
+                f"executor {ex.id}: its heap has no room for a {page:,}-byte page per task next to what user code "
+                "keeps: SparkOutOfMemoryError (Unable to acquire memory) and the tasks' failures are not modelled")
+        limit = int(room // hum) * page
+        if mem_need > limit:
+            page_failures = max(1, math.ceil(mem_need / limit) - 1)
     exec_mem = mem_need
     spill_op = None
     spill_ms = 0.0
-    if mem_need > env.memory_per_task:
+    if mem_need > limit:
         # The sorts below a join fill up together; each operator after the join on its own.
-        _spill_group(trace, side_ix, env.memory_per_task)
+        _spill_group(trace, side_ix, limit)
         for i in after_ix:
-            _spill_group(trace, [i], env.memory_per_task)
+            _spill_group(trace, [i], limit)
         spilled = sum(t.spill for t in trace)
         m.memory_bytes_spilled = round(spilled)
         m.disk_bytes_spilled = round(spilled * cal.LZ4_SHUFFLE_RATIO)
@@ -377,7 +408,7 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
         spill_ms = sum(t.spill_ms for t in trace)
         spill_op = max(range(len(trace)), key=lambda i: trace[i].spill)
         cpu_ns += sum(t.spill_cpu_ns for t in trace)
-        exec_mem = env.memory_per_task
+        exec_mem = limit
     m.peak_execution_memory = round(exec_mem)
 
     # ---------------------------------------------------------------- sink
@@ -403,7 +434,9 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
         m.shuffle_write = ShuffleWriteMetrics(written, round(disk_ms * 1e6), recs)
         r = ctx.output_partitions
         if r > cal.SHUFFLE_BYPASS_MERGE_THRESHOLD and rows:
-            sorter = _shuffle_sorter(rows, rb, page, env.memory_per_task, io_speed)
+            sorter = _shuffle_sorter(rows, rb, page, limit, io_speed)
+            if sorter.spill and limit < env.memory_per_task:
+                page_failures += 1
             if sorter.spill:
                 m.memory_bytes_spilled = (m.memory_bytes_spilled or 0) + round(sorter.spill)
                 m.disk_bytes_spilled = (m.disk_bytes_spilled or 0) + round(sorter.spill * cal.LZ4_SHUFFLE_RATIO)
@@ -465,6 +498,21 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     gc_ms = cpu_ms * cal.GC_SHARE_MEDIAN * alloc_intensity * lognormal(rng, cal.GC_SHARE_SIGMA)
     if env.cold_core:
         gc_ms += rng.uniform(*cal.GC_COLD_EXTRA_MS)
+    # the heap's occupancy (model.g1): a smaller eden, then full GCs, for every task on the executor alike
+    busy_ms = cpu_ms + io_ms + fetch_wait_ms + write_ms + spill_ms
+    alloc = ex.cores * cal.GC_ALLOC_BYTES_PER_CPU_MS * host.cpu_speed * (cpu_ms / busy_ms if busy_ms > 0 else 1.0)
+    heap = g1.pressure(ex.heap_bytes, env.cached_bytes, env.others_exec + exec_mem, page, host.vcores, alloc,
+                       env.retained_bytes, env.retained_objects)
+    gc_full_ms = 0.0
+    if heap.young_factor != 1.0 or heap.full_share:
+        if ex.heap_bytes - heap.live < page:
+            raise NotImplementedError(
+                f"executor {ex.id}: {heap.live:,.0f} bytes of cached blocks, execution pages and objects user code "
+                f"keeps leave its {ex.heap_bytes:,}-byte heap no room for another page: OutOfMemoryError (Java heap "
+                "space) and the executor's loss are not modelled")
+        gc_ms *= heap.young_factor
+        gc_full_ms = (cpu_ms + gc_ms) * heap.full_share / (1.0 - heap.full_share)
+        gc_ms += gc_full_ms
     py_ms = boot_ms = init_ms = 0.0
     if py_ops:
         for t in py_ops:
@@ -557,7 +605,17 @@ def simulate_task(ctx: StageContext, plan: TaskPlan, env: TaskEnv, rng: random.R
     return TaskResult(m, deser_ms, run, ser_ms, sched_ms, round(exec_mem), fetching, output_file,
                       rows, trace, sources, wall_per_cpu, sink_rows, sink_rb, sink_cpu, commit_ms, spill_op, spill_ms,
                       sorter, output_files=output_files, cached_block=cached_block, python=python,
-                      task_bytes=task_bytes, indirect=indirect, result_put_ms=put_ms if indirect else 0)
+                      task_bytes=task_bytes, indirect=indirect, result_put_ms=put_ms if indirect else 0,
+                      gc_full_ms=gc_full_ms, gc_full_pause_ms=heap.full_ms, page_failures=page_failures)
+
+
+def _op_ns(op, rows: int, env: TaskEnv) -> float:
+    """An operator's work per row; a function with a static result cache does its own work only for the arguments
+    its JVM's map doesn't hold yet (`model.memo`)."""
+    caches = env.memo.get(id(op.node)) if env.memo else None
+    if not caches:
+        return op.ns_per_row
+    return op.ns_per_row + sum(c.ns_per_row(before, rows) - c.lookup_ns for c, before in caches)
 
 
 def killed_metrics(res: TaskResult, run_elapsed_ms: int) -> TaskMetrics:

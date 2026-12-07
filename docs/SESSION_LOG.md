@@ -926,3 +926,67 @@ what was done, what's next, gotchas.
   - The harness required branch `claude/awesome-cerf-rovw9g`.
 - **Still open:** Arrow's toPandas / createDataFrame and `mapInPandas` (S11 quotes the local measurements), the
   maxResultSize abort as a failure path, the driver's memory (heap and the Python process), `collect()` of Rows.
+
+## 2026-12-06 (evening) — Phase 10: Scenario 08 (GC pressure), G1 under heap pressure
+
+- **Done:**
+  - PR #21 (Scenario 11) merged; the branch started from main at its merge. This session did Scenario 08, next in
+    the roadmap's order.
+  - The YARN references first (ADR-065): ref02 / ref04 show a heap with room (GC 1–4 %, Minor GC only, no GC
+    logging), and ref02's stage 3 has two tasks side by side on one executor with the same 246 ms of GC Time: a
+    task's GC Time is the JVM's. Not enough for pressure, so a local-cluster run (`reference/local/gc_pressure.py`
+    + `.txt`, separate executor JVMs, JDK 17, `-Xlog:gc*`):
+    - A, the enrichment with a cached `enriched` on four heap / fraction variants: GC 2–4 %;
+    - B, a heap occupancy sweep: 1–3 % up to 1,100 MiB cached, then the cliff (to-space exhausted, full GCs,
+      22–29 %);
+    - C, a memoizing Java UDF (`reference/local/memo_udf/MemoGeo.java`, a static per-IP map): 299 bytes and 10
+      objects per entry, 234 ms of full GC per million entries; nothing at 5.0 M entries, 25–36 % GC at 5.5 M
+      (paired 1.5–1.8 s full GCs every 8–10 s).
+  - Simulator (ADR-066):
+    - `model/g1.py`: the old generation (base, cache, execution pages as humongous regions, user code's retained
+      heap) → eden, young factor, full-GC share and pause; part C reproduced (`tests/test_gc_model.py`);
+    - `model/memo.py` + `Func(cache=StaticCache(...))`: a UDF's static map per JVM, entries from the rows its
+      tasks passed (`AppRun.memo_log`, `retained_heap`), work per row falling with the hit rate;
+    - the heap caps execution memory: tasks get what fits in whole pages, spill, and log `TaskMemoryManager:
+      Failed to allocate a page`;
+    - `spark.memory.fraction` / `storageFraction` from the conf; executor metrics with the retained heap and
+      MajorGC*; `yarnlogs/gclog.py`: with `-verbose:gc` an executor's stdout is its G1 log;
+    - calibration's "G1 under heap pressure" section ([ref]/[norm]/[spark]);
+    - workload param `geo_cache` (`none`, `unbounded` = dp-udfs 2.4.0); `geo_reader="per_executor"` now ships
+      dp-udfs 2.3.2 (S03's fixed UDF has its own release; S03's incident and its tests are unchanged).
+
+    All 14 existing scenarios regenerate byte-identical: 27 event logs and 2,830 container-log files, checked
+    against a build of main (only the manifest's fingerprints differ).
+  - Scenario 08 (ADR-067): dp-udfs 2.4.0 (PLAT-2207) adds an unbounded static lookup cache to S03's fixed geo UDF.
+    - Last good 2026-11-18 (app 50906, 7.2 min); incident 2026-11-19 (app 51087, 10 min).
+    - ~50 M entries, 13.4–14.1 GiB per 16 GiB heap; all 40 executors red (12.9–29.3 %); the join stage 45 s →
+      4.5 min, GC 37 %, 1282.4 GiB spilled at a *lower* peak execution memory; peak heap 16 GiB, 0 B cached; the
+      executors' G1 logs: paired 4.6–11.5 s full GCs leaving 15.9–16.4 of 16 GiB; the scan got faster.
+    - Ticket: the SLA alert, the BI team, a channel suggesting 24 GB executors, G1 tuning, `memory.fraction=0.4`;
+      Black Friday next week.
+    - 8 hints, and a solution with 14 evidence values (`scripts/evidence.py` S08, `tests/test_scenario08_hs.py`),
+      the fix, stopgaps and non-fixes, and an interview answer.
+    - `tests/test_scenario08.py` (7 tests): the cause, the healthy last good run, the map filling every heap, the
+      incident's symptoms, the logs, the fix (2.3.2: 7.1 min) and stopgaps (24g 6.6, 80 executors 4.0, 6,000
+      partitions 7.2 min), the non-fixes (fraction 0.4: 10.4, 2 cores: 12.4, a 20g heap red on a 1.5x day,
+      6,000 partitions out of heap on a 1.3x day).
+  - Docs: ROADMAP, SCENARIOS, README, ARCHITECTURE, CLAUDE.md (layout), ADR-065–067.
+  - `uv run pytest`: 439 passed (420 unit in 16 min + 19 integration in 15 min); `uv run ruff check .` clean.
+- **Next:** 14 YARN queue starvation (queue capacity and other tenants in the RM model, a slow executor ramp-up).
+  The re-baseline session still waits, now also with the executor metrics' MinorGC* (they sum the tasks' GC Time:
+  each JVM pause once per running task) and `MappedPoolMemory` (0, though the geo UDF maps 2.0 GiB).
+- **Gotchas:**
+  - Spark's Executors tab shades Task Time red at GC > 10 % of *task time* (`totalGCTime / totalDuration`), and GC
+    Time is JVM-wide: an executor in trouble is red as a whole.
+  - The executors' log pages are HTML: `->` arrives as `-&gt;` (`html.unescape` before a regex).
+  - The Executors tab's Total row counts the driver's row, whose Task Time is the application's duration (real
+    ref02 too): sum `allexecutors` with the driver to match it.
+  - The harness required branch `claude/awesome-pascal-mvzpww`.
+  - A sharp cliff makes one executor look different: the one with the smallest map (the slowest host, fewest rows)
+    stayed just under it. That is the model behaving, not a bug; the solution uses it as evidence.
+  - Spark's `spark.memory.fraction` is a cap, not a reservation: the room user code needs is not what lowering it
+    gives back unless the tasks were using the cap.
+  - Variants that grow the day's events keep the distinct addresses fixed (`KeySpace` is the workload's): more
+    rows repeat more addresses, so a 2x day only adds ~35 % to the map.
+- **Still open:** a bounded cache (LRU) so S08's durable fix is simulated; OutOfMemoryError as a failure path;
+  sweep B's humongous-pinned regime.

@@ -48,7 +48,7 @@ Target: **Apache Spark 3.5.9 on YARN** (cluster mode, Hadoop 3.x).
 | 05 | Missed broadcast join ✅ [`scenarios/05-missed-broadcast-join`](scenarios/05-missed-broadcast-join/ticket.md) |
 | 06 | Partition pruning failure ✅ [`scenarios/06-partition-pruning-failure`](scenarios/06-partition-pruning-failure/ticket.md) |
 | 07 | Exploding join (duplicate keys) ✅ [`scenarios/07-exploding-join`](scenarios/07-exploding-join/ticket.md) |
-| 08 | GC pressure |
+| 08 | GC pressure (a UDF cache that fills the heap) ✅ [`scenarios/08-gc-pressure`](scenarios/08-gc-pressure/ticket.md) |
 | 09 | Bad-node straggler ✅ [`scenarios/09-bad-node-straggler`](scenarios/09-bad-node-straggler/ticket.md) |
 | 10 | Python UDF bottleneck ✅ [`scenarios/10-python-udf`](scenarios/10-python-udf/ticket.md) |
 | 11 | Driver bottleneck ✅ [`scenarios/11-driver-bottleneck`](scenarios/11-driver-bottleneck/ticket.md) |

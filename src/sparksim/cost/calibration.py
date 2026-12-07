@@ -259,6 +259,48 @@ JVM_OFF_HEAP_PER_STAGE = 1_500_000  # metaspace growth per distinct stage run (g
 DIRECT_POOL_BASE = 21 * MiB  # [ref] 12–34 MiB
 DIRECT_POOL_PER_FETCH = 9 * MiB  # netty buffers per reduce task fetching
 
+# ============================================================================ G1 under heap pressure (model.g1)
+# `reference/local/gc_pressure.txt` (local-cluster, 2-3 GiB executor heaps, JDK 17 G1 defaults).
+
+# [spark] JDK 17 G1 defaults: G1HeapWastePercent (garbage G1 leaves in old regions), G1NewSizePercent (the young
+# generation's floor), G1ReservePercent (free regions kept for evacuation).
+G1_HEAP_WASTE_FRACTION = 0.05
+G1_EDEN_MIN_FRACTION = 0.05
+G1_RESERVE_FRACTION = 0.10
+# [ref] The eden G1 sizes for Spark executors when the heap has room ("eden target after GC" median 236-712 MiB on
+# 2-3 GiB heaps: 12-24 %); below it young pauses come more often.
+G1_EDEN_USUAL_FRACTION = 0.15
+# [ref] Pause Full (G1 Compaction Pause): 45-57 ms for ~1.9 GiB of live heap with 4 workers (sweep B, 1,150 MiB
+# cached): ~111 ms per GiB for one GC thread. [norm] Compaction is memory-bound: beyond ~8 threads more workers
+# don't shorten it (a 16g executor's full GC takes ~0.2 s, not 2 s: mostly byte arrays, marked without tracing).
+G1_FULL_GC_MS_PER_GIB_THREAD = 111.0
+G1_FULL_GC_EFFECTIVE_THREADS = 8
+# [ref] ...and per small object it marks and moves: Pause Full (System.gc()) takes 4.6 ms + 234 ms per million
+# entries of a UDF's static map with 4 workers, 10 objects per entry (part C): ~94 ms per million objects for
+# one GC thread. A GiB of such entries (3.6 M) costs a full GC ~30 times what a GiB of byte arrays does.
+G1_FULL_GC_MS_PER_M_OBJECTS_THREAD = 94.0
+# [ref] Below the eden floor (part C, 5.5 M entries: 1,840 MiB live after a full GC on a 2 GiB heap), young
+# collections still free the tasks' garbage; what fills the free heap until an allocation fails is what they
+# promote early with a tiny young generation and the humongous pages tasks allocate: one failure every 8-10 s
+# with ~200 MiB free while the tasks allocate ~1.6 GiB/s, ~1.5 % of what they allocate.
+G1_CLIFF_FILL_FRACTION = 0.015
+# [ref] An allocation failure costs two full GCs (G1 Compaction Pause) back to back in most cases: the second
+# (clearing soft references) when the first left no room for the allocation (part C: 2 of 3 failures).
+G1_FULL_GCS_PER_FAILURE = 2
+# [ref] A UDF's static map of IP address -> decoded geo record (reference/local/memo_udf/MemoGeo.java): the live
+# heap after a System.gc() grows by 299 bytes per entry (part C, least squares over 16 points, 8-14 character
+# addresses): the key String and its bytes, the map's node and its table slot, the record and its three strings.
+# 10 objects per entry (that layout).
+GEO_CACHE_ENTRY_BYTES = 299
+GEO_CACHE_ENTRY_OBJECTS = 10
+# [norm] A lookup in such a map (the argument's hash over ~13 characters, ConcurrentHashMap.get) and an insert
+# (the node, the record's put, the table's occasional resize).
+MEMO_HIT_NS = 90.0
+MEMO_INSERT_NS = 300.0
+# [ref] What the task threads allocate (the heap's growth between pauses): 537-612 MiB per CPU-second of task time
+# for the enrichment with its cache build, 370-393 without the build, 820 in the sweep's probe.
+GC_ALLOC_BYTES_PER_CPU_MS = 560 * MiB / 1000
+
 # ============================================================================ container physical memory [norm]/[spark]
 # What the NodeManager's ContainersMonitor measures (process-tree RSS) against the container size
 # (spark.executor.memory + memoryOverhead, rounded up to yarn.scheduler.minimum-allocation-mb).

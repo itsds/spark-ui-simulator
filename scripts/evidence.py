@@ -2256,11 +2256,173 @@ S11 = {
     "E16": _same_conf_both,
 }
 
+# ---------------------------------------------------------------------------- scenario 08 (GC pressure)
+
+GC_STAGES = (2, 5, 6, 9)  # the events scan (the geo UDF), the join + write, the two aggregations' map stages
+FULL_GC = re.compile(r"\[([0-9.]+)s\]\[info\]\[gc\] GC\(\d+\) Pause Full \(G1 Compaction Pause\) "
+                     r"(\d+)M->(\d+)M\((\d+)M\) ([0-9.]+)ms")
+YOUNG_GC = re.compile(r"\[([0-9.]+)s\]\[info\]\[gc\] GC\(\d+\) Pause Young \([^)]*\) \([^)]*\) "
+                      r"(\d+)M->(\d+)M\((\d+)M\) ([0-9.]+)ms")
+
+
+def _ms(ms: float) -> str:
+    return f"{ms:.0f} ms" if ms < 1000 else secs(ms)
+
+
+def _log(e: dict, name: str) -> str:
+    """An executor's whole stdout or stderr through its log link (the NodeManager page, HTML-escaped)."""
+    page = requests.get(e["executorLogs"][name].replace("start=-4096", "start=0"), timeout=60).text
+    return html.unescape(page)
+
+
+def _gc_shares(c: Ctx) -> list[tuple[float, dict]]:
+    return sorted((e["totalGCTime"] / e["totalDuration"], e) for e in _executors(c))
+
+
+def _s08_stages(c: Ctx) -> str:
+    g = c.runs["last_good"]
+    return ", ".join(f"stage {sid}: {fmt_duration(_stage_ms(g.stage(sid)))} → {fmt_duration(_stage_ms(c.stage(sid)))}"
+                     for sid in GC_STAGES)
+
+
+def _s08_red(c: Ctx) -> str:
+    def one(run: Ctx) -> str:
+        s = _gc_shares(run)
+        red = sum(1 for f, _ in s if f > 0.1)
+        return f"{red} of {len(s)} red, GC {100 * s[0][0]:.1f} %–{100 * s[-1][0]:.1f} % of task time"
+    return f"last good: {one(c.runs['last_good'])}; incident: {one(c)}"
+
+
+def _s08_totals(c: Ctx) -> str:
+    """The Executors tab's Summary, Total row: every executor's Task Time (GC Time), the driver's included (the
+    History Server gives the driver the application's duration as its task time, as in the real ref02)."""
+    def one(run: Ctx) -> str:
+        ex = run.get("allexecutors")
+        task, gc = sum(e["totalDuration"] for e in ex), sum(e["totalGCTime"] for e in ex)
+        return f"{fmt_duration(task)} ({fmt_duration(gc)})"
+    return f"{one(c.runs['last_good'])} → {one(c)}"
+
+
+def _s08_join_tasks(c: Ctx) -> str:
+    def one(run: Ctx) -> str:
+        s = _summary(run, 5, "0.5,1.0")
+        (d_med, d_max), (g_med, g_max) = s["duration"], s["jvmGcTime"]
+        return f"{secs(d_med)} / {secs(d_max)}, GC Time {_ms(g_med)} / {_ms(g_max)}"
+    return f"{one(c.runs['last_good'])} → {one(c)}"
+
+
+def _s08_join_memory(c: Ctx) -> str:
+    def one(run: Ctx) -> str:
+        st = run.stage(5)
+        med, mx = _summary(run, 5, "0.5,1.0")["peakExecutionMemory"]
+        spill = (f"spill {fmt_bytes(st['memoryBytesSpilled'])} / {fmt_bytes(st['diskBytesSpilled'])}"
+                 if st["memoryBytesSpilled"] else "no spill")
+        return f"{spill}, peak execution memory {fmt_bytes_js(med)} / {fmt_bytes_js(mx)}"
+    return f"last good: {one(c.runs['last_good'])}; incident: {one(c)}"
+
+
+def _s08_join_executors(c: Ctx) -> str:
+    """Stage 5's Aggregated Metrics by Executor: the executor that ran the most tasks against the others; and in
+    stage 2, the rows each of them had read (their geo UDF's map holds the addresses of those rows)."""
+    def summ(sid: int) -> dict:
+        st = c.get(f"stages/{sid}/0")
+        return (st[0] if isinstance(st, list) else st)["executorSummary"]
+    s5, s2 = summ(5), summ(2)
+    best = max(s5, key=lambda k: s5[k]["succeededTasks"])
+    rest = [k for k in s5 if k != best]
+    n = sorted(s5[k]["succeededTasks"] for k in rest)
+    sp = sorted(s5[k]["memoryBytesSpilled"] for k in rest)
+    rows = sorted(s2[k]["inputRecords"] for k in rest)
+    return (f"executor {best}: {s5[best]['succeededTasks']} tasks, {fmt_bytes_js(s5[best]['memoryBytesSpilled'])} "
+            f"spilled, {s2[best]['inputRecords']:,} rows read in stage 2; the other {len(rest)}: {n[0]}–{n[-1]} "
+            f"tasks, {fmt_bytes_js(sp[0])}–{fmt_bytes_js(sp[-1])} spilled, {rows[0]:,}–{rows[-1]:,} rows")
+
+
+def _s08_peak_heap(c: Ctx) -> str:
+    def one(run: Ctx) -> str:
+        ex = _executors(run)
+        heap = sorted(e["peakMemoryMetrics"]["JVMHeapMemory"] for e in ex)
+        used = {fmt_bytes_js(e["memoryUsed"]) + " / " + fmt_bytes_js(e["maxMemory"]) for e in ex}
+        peak = (f"{fmt_bytes_js(heap[0])} on all {len(ex)}" if heap[0] == heap[-1]
+                else f"{fmt_bytes_js(heap[0])} – {fmt_bytes_js(heap[-1])}")
+        return f"Peak JVM Memory OnHeap {peak}, Storage Memory {' | '.join(sorted(used))}"
+    return f"last good: {one(c.runs['last_good'])}; incident: {one(c)}"
+
+
+def _s08_full_gcs(c: Ctx) -> str:
+    """The G1 log in the stdout of the executor with the highest GC share, both runs."""
+    _, e = _gc_shares(c)[-1]
+    log = _log(e, "stdout")
+    full = [(float(m[1]), int(m[2]), int(m[3]), int(m[4]), float(m[5])) for m in FULL_GC.finditer(log)]
+    ms = [f[4] for f in full]
+    after = [f[2] for f in full]
+    g = next(x for x in _executors(c.runs["last_good"]) if x["id"] == e["id"])
+    good = _log(g, "stdout")
+    young = [int(m[3]) for m in YOUNG_GC.finditer(good)]
+    return (f"executor {e['id']}: {log.count('To-space exhausted')} 'To-space exhausted', {len(full)} "
+            f"'Pause Full (G1 Compaction Pause)' of {secs(min(ms))} – {secs(max(ms))}, the heap after each "
+            f"{min(after):,}M – {max(after):,}M of {full[0][3]:,}M; last good: {len(FULL_GC.findall(good))} full, "
+            f"{len(young)} young pauses, at most {max(young):,}M after one")
+
+
+def _s08_heap_growth(c: Ctx) -> str:
+    """The same executor's young pauses before its first evacuation failure: what stays after each one."""
+    _, e = _gc_shares(c)[-1]
+    log = _log(e, "stdout")
+    first_fail = log.index("To-space exhausted")
+    young = [(float(m[1]), int(m[3])) for m in YOUNG_GC.finditer(log[:first_fail])]
+    (t0, a0), (t1, a1) = young[0], young[-1]
+    return f"executor {e['id']}: {a0:,}M after GC at {t0:.0f} s of JVM uptime, {a1:,}M at {t1:.0f} s"
+
+
+def _s08_stderr(c: Ctx) -> str:
+    _, e = _gc_shares(c)[-1]
+    g = next(x for x in _executors(c.runs["last_good"]) if x["id"] == e["id"])
+    bad, good = _log(e, "stderr"), _log(g, "stderr")
+    opened = re.search(r"(\d\d:\d\d:\d\d) INFO GeoIpCity: (Opened IP database .*)", bad)
+    warn = "Failed to allocate a page (67108864 bytes), try again."
+    old = re.search(r"INFO GeoIpCity: (Opened IP database .*)", good).group(1)
+    return (f"executor {e['id']}: '{opened.group(2)}' at {opened.group(1)}; {bad.count(warn)} '{warn}' warnings, "
+            f"{bad.count('spilling sort data')} spill lines; last good: '{old}', {good.count(warn)} warnings")
+
+
+def _s08_input(c: Ctx) -> str:
+    def one(run: Ctx) -> str:
+        st = run.stage(2)
+        return f"{fmt_bytes(st['inputBytes'])} / {st['inputRecords']:,} records"
+    return f"{one(c.runs['last_good'])} → {one(c)}"
+
+
+def _s08_scan(c: Ctx) -> str:
+    def one(run: Ctx) -> str:
+        s = _summary(run, 2, "0.5,1.0")
+        return f"median {secs(s['duration'][0])}, GC Time max {_ms(s['jvmGcTime'][1])}"
+    return f"{one(c.runs['last_good'])} → {one(c)}"
+
+
+S08 = {
+    "E1": lambda c: f"{_app_duration(c.runs['last_good'])} → {_app_duration(c)}",
+    "E2": _s08_stages,
+    "E3": _s08_red,
+    "E4": _s08_totals,
+    "E5": _s08_join_tasks,
+    "E6": _s08_join_memory,
+    "E7": _s08_join_executors,
+    "E8": _s08_peak_heap,
+    "E9": _s08_full_gcs,
+    "E10": _s08_heap_growth,
+    "E11": _s08_stderr,
+    "E12": _conf_diff,
+    "E13": _s08_input,
+    "E14": _s08_scan,
+}
+
+
 EVIDENCE = {"00-healthy-baseline": S00, "01-join-skew": S01, "02-shuffle-partitions-spill": S02,
             "03-memory-overhead-kills": S03, "04-small-files": S04, "05-missed-broadcast-join": S05,
-            "09-bad-node-straggler": S09, "06-partition-pruning-failure": S06, "07-exploding-join": S07,
-            "10-python-udf": S10, "11-driver-bottleneck": S11, "12-fetch-failure-stage-retry": S12,
-            "13-missing-cache": S13, "15-skewed-output": S15}
+            "06-partition-pruning-failure": S06, "07-exploding-join": S07, "08-gc-pressure": S08,
+            "09-bad-node-straggler": S09, "10-python-udf": S10, "11-driver-bottleneck": S11,
+            "12-fetch-failure-stage-retry": S12, "13-missing-cache": S13, "15-skewed-output": S15}
 
 
 # ---------------------------------------------------------------------------- solution.md

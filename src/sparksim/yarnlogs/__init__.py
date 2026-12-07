@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from .driver import am_stderr, am_stdout
 from .executor import executor_stderr
+from .gclog import executor_gc_log, gc_logging
 
 if TYPE_CHECKING:
     from ..engine.runtime import AppRun
@@ -34,8 +35,9 @@ def write_container_logs(run: AppRun, out_dir: str | Path) -> Path:
             os.utime(d / name, (uploaded, uploaded))  # the mock NodeManager shows it as "Log Upload Time"
 
     echo: list = []
+    gc_log = gc_logging(run.base_props.get("spark.executor.extraJavaOptions", ""))
     for ex in run.executors:
-        put(ex.container_id, "", executor_stderr(run, ex, echo))
+        put(ex.container_id, executor_gc_log(run, ex) if gc_log else "", executor_stderr(run, ex, echo))
     put(run.yapp.am_container_id, am_stdout(run), am_stderr(run, echo))
     return app_dir
 

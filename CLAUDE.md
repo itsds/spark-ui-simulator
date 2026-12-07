@@ -69,10 +69,11 @@ incident ticket and investigates the same way they would at work.
 
 ```
 src/sparksim/          Python package: eventlog/ (typed events, JsonProtocol bytes, DriverLedger, Timeline, JVM orders),
-                       model/ (cluster, container memory, HDFS, file splits, workload, shuffle), cost/ (calibration.py,
+                       model/ (cluster, container memory, G1 heap pressure, UDF static caches, HDFS, file splits,
+                       workload, shuffle), cost/ (calibration.py,
                        model.py), sched/ (event kernel, TaskScheduler), sql/ (DataFrame API + planner, AQE, explain,
                        plan info, RDD scopes, SQL metrics), engine/ (driver runtime, yarn_am = YARN allocation +
-                       NodeManager monitor + preemption, dynalloc, emit, fetchfail), yarnlogs/ (container stdout/stderr from the run),
+                       NodeManager monitor + preemption, dynalloc, emit, fetchfail), yarnlogs/ (container stdout/stderr from the run, -verbose:gc logs),
                        apps/ (workloads: daily_enrichment = clickstream_enrichment; tiny smoke app), scenario/
                        (scenario.yaml schema, loader, fault mechanisms), prepare.py (fingerprints + manifest:
                        generate only what is missing/stale), portal/ (scenario portal: server, Markdown, status,
@@ -83,7 +84,8 @@ reference/jobs/        real PySpark reference jobs (ref00–ref12) + common.py
 reference/event-logs/  REAL Spark 3.5.9 event logs captured on YARN cluster mode: format truth
 reference/local/       REAL Spark 3.5.9 local-mode checks of planner behaviour (script + its output: partition pruning, exploding joins,
                        small files / streaming sink, skewed / partitioned output,
-                       cache reuse, python UDFs, driver-bound toPandas / createDataFrame)
+                       cache reuse, python UDFs, driver-bound toPandas / createDataFrame; GC pressure in local-cluster
+                       mode with a memoizing Java UDF, memo_udf/)
 reference/yarn-logs/   REAL container stdout/stderr for those apps (driver = container ..._000001)
 reference/yarn/        single-node HDFS+YARN config (two queues, preemption on) + cluster.sh (REF_SECOND_NM=1: 2nd
                        NodeManager) + slow_node.sh
