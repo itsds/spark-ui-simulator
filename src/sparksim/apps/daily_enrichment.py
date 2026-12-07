@@ -41,7 +41,13 @@ column from the data platform's shared UDF jar,
 
 whose UDF opens its own reader on the IP database in each task (a transient field of the UDF instance) and
 memory-maps the whole 2.0 GiB file (`03-memory-overhead-kills`); `geo_reader="per_executor"` is the fixed
-UDF (one lazily opened reader per JVM).
+UDF (one lazily opened reader per JVM, dp-udfs 2.3.2). `geo_cache="unbounded"` is dp-udfs 2.4.0 over that fix:
+the UDF keeps every address's record in a static map of its JVM and never evicts one,
+
+    static final ConcurrentHashMap<String, CityRecord> CACHE = new ConcurrentHashMap<>();
+    public String call(String ip) { return CACHE.computeIfAbsent(ip, this::lookup).city; }
+
+heap that Spark's memory manager doesn't know about (`model.memo`, `08-gc-pressure`).
 
 `events_read` is how the script reads the day's events. `"partition_path"` (the default) reads the day's
 partition directory with basePath, as above. `"event_date"` is DATA-4398's change (2026-10-20), which
@@ -134,6 +140,7 @@ from dataclasses import replace
 
 from ..cost import calibration as cal
 from ..engine.runtime import InputDataset, TablePartition
+from ..model.memo import StaticCache
 from ..model.workload import HotKey, KeySpace, WriteSink
 from ..sql.dataframe import Column, SparkSession, SqlQuery, Table, agg
 from ..sql.expr import (
@@ -200,6 +207,16 @@ COUNTRIES = (("DE", .232), ("GB", .121), ("FR", .099), ("NL", .069), ("IT", .064
              ("HR", .006), ("LT", .005), ("LV", .005), ("EE", .005))
 assert abs(sum(s for _, s in COUNTRIES) - 1.0) < 1e-9
 UDF_JAR = (f"{NN}/shared/udf/dp-udfs-2.3.1.jar", 18_452_771)
+# geo_reader="per_executor": the UDF with one lazily opened reader per JVM; geo_cache="unbounded": the next release,
+# which adds a lookup cache to it
+UDF_JAR_FIXED_READER = (f"{NN}/shared/udf/dp-udfs-2.3.2.jar", 18_453_604)
+UDF_JAR_LOOKUP_CACHE = (f"{NN}/shared/udf/dp-udfs-2.4.0.jar", 18_611_249)
+GEO_CACHES = ("none", "unbounded")
+# The client IP addresses of a day of events (`ip_address`, the geo UDF's argument) [norm: 112 M distinct addresses
+# in the day's 4.4 billion events, ~40 events each: phones change address between sessions (carrier NAT pools,
+# rotating IPv6 privacy addresses); events per address spread with CV 1.2 (offices, carriers' gateways and bots on
+# one side, a single page view on the other)].
+IP_ADDRESS = KeySpace("ip_address", distinct=112_000_000, freq_cv=1.2)
 # the vendor's IP intelligence database (city, ISP, proxy flags; IPv4 + IPv6), Q4 release: 2.0 GiB
 GEO_DB = (f"{NN}/shared/geo/ip-intel-2026q4.mmdb", 2_143_289_344)
 
@@ -353,6 +370,13 @@ UTM_SHIFT = {"campaign": 0, "python": 13, "python_arrow": 13, "pandas": 18, "nat
 CRM_SHIFT = {"none": 0, "pandas": 30, "native": 0}
 
 
+def _udf_jar(p: Params) -> tuple[str, int]:
+    """The data platform's UDF jar the script ships with --jars: the release that has the UDF it runs."""
+    if p["geo_cache"] != "none":
+        return UDF_JAR_LOOKUP_CACHE
+    return UDF_JAR_FIXED_READER if p["geo_reader"] == "per_executor" else UDF_JAR
+
+
 def day_end_epoch(dt: str) -> int:
     """The epoch second of the end of day `dt` (the session time zone is UTC)."""
     return int(_dt.datetime.combine(_dt.date.fromisoformat(dt) + _dt.timedelta(days=1), _dt.time(),
@@ -384,6 +408,12 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
     if from_df and (layout != "dt" or by_event_date or p["geo_udf"]):
         raise ValueError("aggregates_from: the aggregates over the enriched DataFrame are only modelled with the "
                          "default read, write layout and columns")
+    geo_cache = p["geo_cache"]
+    if geo_cache not in GEO_CACHES:
+        raise ValueError(f"geo_cache: {geo_cache!r} is not one of {GEO_CACHES}")
+    if geo_cache != "none" and not (p["geo_udf"] and p["geo_reader"] == "per_executor"):
+        raise ValueError("geo_cache: the lookup cache is dp-udfs 2.4.0's, over the per-executor reader (geo_udf, "
+                         "geo_reader='per_executor')")
     utm = p["utm_columns"]
     if utm not in UTM_COLUMNS:
         raise ValueError(f"utm_columns: {utm!r} is not one of {UTM_COLUMNS}")
@@ -420,9 +450,15 @@ def queries(p: Params, data) -> tuple[SqlQuery, ...]:
             url_cols, ns = utm_columns(spark, e["page_url"], utm)
         if p["geo_udf"]:  # each task's UDF instance memory-maps the database ("Opened ..." once per task)
             db = GEO_DB[0].rsplit("/", 1)[1]
+            opened = f"Opened IP database ./{db} (2.0 GiB) in MEMORY_MAPPED mode"
+            cache = None
+            if geo_cache == "unbounded":  # dp-udfs 2.4.0: every address's record kept in a static map of the JVM
+                cache = StaticCache(IP_ADDRESS.distinct, IP_ADDRESS.freq_cv, cal.GEO_CACHE_ENTRY_BYTES,
+                                    cal.GEO_CACHE_ENTRY_OBJECTS, GEOIP_NS, cal.MEMO_HIT_NS, cal.MEMO_INSERT_NS)
+                opened += ", lookup cache enabled"
             geo = Func("geoip_city", (e["ip_address"],), "string", 9, native_bytes=GEO_DB[1],
-                       native_log=("GeoIpCity", f"Opened IP database ./{db} (2.0 GiB) in MEMORY_MAPPED mode"),
-                       native_scope="executor" if p["geo_reader"] == "per_executor" else "task")
+                       native_log=("GeoIpCity", opened),
+                       native_scope="executor" if p["geo_reader"] == "per_executor" else "task", cache=cache)
             extra, ns = [geo.alias("geo_city")], PARSE_NS + GEOIP_NS
         dim = data["customers"].keys["customer_id"]
         if p["customers_current"]:  # the current version of each customer (a history's is_current)
@@ -580,7 +616,8 @@ WORKLOAD = Workload(
     queries=queries,
     # broadcast_hint: F.broadcast() around the page catalog (in the script since 2026-09-24)
     # geo_udf: the geo_city column from dp-udfs' geoip_city (release 2.4, 2026-11-11); geo_reader: one reader
-    # per task (dp-udfs 2.3.1) or one per executor JVM (a fixed UDF)
+    # per task (dp-udfs 2.3.1) or one per executor JVM (the fixed UDF, dp-udfs 2.3.2); geo_cache: no lookup cache
+    # (default), or dp-udfs 2.4.0's, a static map of every address it looked up ("unbounded")
     # events_read: the day's partition directory (default), or the table root filtered on the event date
     # (DATA-4398, 2026-10-20), optionally pruned on dt first (the fix)
     # customers_current: keep only the current version of each customer (`is_current`, a history's column)
@@ -598,6 +635,6 @@ WORKLOAD = Workload(
     params={"dt": "2026-11-02", "broadcast_hint": True, "geo_udf": False, "geo_reader": "per_task",
             "events_read": "partition_path", "customers_current": False, "write_layout": "dt", "salts": 32,
             "aggregates_from": "table", "funnel_by_campaign": False, "utm_columns": "campaign",
-            "crm_scores": "none"},
-    dist_resources=lambda p: (UDF_JAR, GEO_DB) if p["geo_udf"] else (),
+            "crm_scores": "none", "geo_cache": "none"},
+    dist_resources=lambda p: (_udf_jar(p), GEO_DB) if p["geo_udf"] else (),
 )

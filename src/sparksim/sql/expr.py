@@ -229,6 +229,9 @@ class Func(Expr):
     # A `CodegenFallback` expression (e.g. ParseUrl): the Project that evaluates it isn't code-generated, so the
     # whole-stage-codegen pipeline is split around it (CollapseCodegenStages checks `supportCodegen`).
     codegen_fallback: bool = False
+    # A UDF that keeps its result for every distinct argument in a static map of the executor JVM
+    # (`model.memo.StaticCache`): heap Spark's memory manager doesn't count, held until the executor exits.
+    cache: object = None
 
     def children(self):
         return tuple(a for a in self.args if isinstance(a, Expr))

@@ -86,7 +86,7 @@ def sample_executor_metrics(run: AppRun) -> None:
         t = ex.registered_at + interval + rng.randrange(interval)  # Heartbeater initial delay
         i = 0
         active: list[TaskRecord] = []
-        gc_finished = 0.0
+        gc_finished = full_finished = full_pause = 0.0
         stages_seen: set[int] = set()
         end = run.app_end if ex.exit_at is None else ex.exit_at
         cached = run.storage_log.get(ex.id, [])  # (time, cached bytes in its MemoryStore from then on)
@@ -100,33 +100,44 @@ def sample_executor_metrics(run: AppRun) -> None:
             for tk in active:
                 if tk.finish <= t:
                     gc_finished += tk.result.metrics.jvm_gc_time
+                    full_finished += tk.result.gc_full_ms
+                    full_pause = max(full_pause, tk.result.gc_full_pause_ms)
                 else:
                     still.append(tk)
             active = still
             if active:
                 k = bisect.bisect_right(cached_t, t)
                 snap = _snapshot(ex, active, t, gc_finished, pause, len(stages_seen), rng,
-                                 cached[k - 1][1] if k else 0)
+                                 cached[k - 1][1] if k else 0, full_finished, full_pause,
+                                 run.retained_heap(ex.id, t)[0])
                 for tk in active:
                     tk.exec_metrics = _peak(tk.exec_metrics, snap)
             t += interval
 
 
 def _snapshot(ex, active: list[TaskRecord], t: int, gc_finished: float, pause: float, stages: int,
-              rng, cached: int = 0) -> ExecutorMetrics:
+              rng, cached: int = 0, full_finished: float = 0.0, full_pause: float = 0.0,
+              retained: float = 0.0) -> ExecutorMetrics:
     exec_mem = 0
-    gc_running = 0.0
+    gc_running = full_running = 0.0
     fetching = 0
     for tk in active:
         frac = (t - tk.launch) / max(1, tk.duration)
         exec_mem += int(tk.result.exec_memory * min(1.0, frac / 0.7))
         gc_running += tk.result.metrics.jvm_gc_time * frac
+        full_running += tk.result.gc_full_ms * frac
+        full_pause = max(full_pause, tk.result.gc_full_pause_ms)
         fetching += tk.result.fetching
     # broadcast blocks, plus the cached DataFrame blocks its MemoryStore holds
     storage = 1_100_000 + min(stages, 40) * 38_000 + rng.randrange(60_000) + cached
+    # (plus what user code keeps alive outside Spark's pools: a UDF's static map, model.memo)
     heap = (cal.JVM_BASE_HEAP + len(active) * cal.JVM_HEAP_PER_RUNNING_TASK * rng.uniform(0.5, 1.5)
-            + exec_mem + storage + rng.uniform(0.0, 0.16) * ex.heap_bytes)
+            + exec_mem + storage + rng.uniform(0.0, 0.16) * ex.heap_bytes + retained)
     gc_time = int(gc_finished + gc_running)
+    # the "G1 Old Generation" bean: full GCs, each one pause of the whole JVM that every running task counted
+    full = full_finished + full_running
+    major = int(full / ex.cores)
+    minor = int(gc_finished - full_finished + gc_running - full_running) if full else gc_time
     return ExecutorMetrics(
         jvm_heap_memory=int(min(heap, ex.heap_bytes - 1)),
         jvm_off_heap_memory=int(cal.JVM_OFF_HEAP_BASE + stages * cal.JVM_OFF_HEAP_PER_STAGE
@@ -135,9 +146,11 @@ def _snapshot(ex, active: list[TaskRecord], t: int, gc_finished: float, pause: f
         on_heap_storage_memory=storage,
         on_heap_unified_memory=exec_mem + storage,
         direct_pool_memory=int(cal.DIRECT_POOL_BASE + fetching * cal.DIRECT_POOL_PER_FETCH + rng.randrange(3 * MiB)),
-        minor_gc_count=int(gc_time / pause),
-        minor_gc_time=gc_time,
-        total_gc_time=gc_time,
+        minor_gc_count=int(minor / pause),
+        minor_gc_time=minor,
+        major_gc_count=max(1, int(major / full_pause)) if major and full_pause else 0,
+        major_gc_time=major,
+        total_gc_time=minor + major,
     )
 
 
@@ -172,7 +185,7 @@ def build_events(run: AppRun) -> list[Event]:
     sizing = spec.sizing
 
     driver_bm = BlockManagerId("driver", am.name, run.driver_bm_port)  # spark.driver.host: canonical FQDN
-    driver_mem = unified_memory_max(sizing.driver_heap_bytes)
+    driver_mem = unified_memory_max(sizing.driver_heap_bytes, run.memory_fraction)
     t_bm = t0 + rng.randint(*cal.DRIVER_BLOCK_MANAGER_MS)
     preamble: list[Event] = [
         LogStart(),

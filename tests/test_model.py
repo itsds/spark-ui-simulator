@@ -59,6 +59,7 @@ class _AllocRun:
         self.sim = Sim(start)
         self.yarn_log = []
         self.launched = []
+        self.memory_fraction, self.storage_fraction = 0.6, 0.5  # Spark's defaults
 
     def _container_launched(self, ex):
         self.launched.append(ex)

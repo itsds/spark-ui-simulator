@@ -196,6 +196,8 @@ class Executor:
     block_manager_port: int
     max_memory: int  # BlockManager "Maximum Memory" (unified memory)
     removed_at: int | None = None
+    memory_fraction: float = 0.6  # spark.memory.fraction
+    storage_fraction: float = 0.5  # spark.memory.storageFraction
     extra: dict = field(default_factory=dict)
     launched_at: int = 0  # YarnAllocator launched the container (NM startContainer)
     container_mb: int = 0  # what YARN enforces

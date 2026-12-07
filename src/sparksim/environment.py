@@ -144,6 +144,11 @@ def spark_properties(s: PySparkYarnApp) -> dict[str, str]:
     if s.executor_instances is not None:
         props["spark.executor.instances"] = str(s.executor_instances)
     props.update(s.extra_conf)
+    # SparkContext.supplementJavaModuleOptions: the JDK 17 module options go in front of the user's own
+    for key in ("spark.driver.extraJavaOptions", "spark.executor.extraJavaOptions"):
+        user = s.extra_conf.get(key)
+        if user:
+            props[key] = f"{JAVA17_MODULE_OPTIONS} {user}"
     return props
 
 

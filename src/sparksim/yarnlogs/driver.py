@@ -159,7 +159,7 @@ class _Driver:
         for d in local_dirs(run):
             log.info(t, "DiskBlockManager", f"Created local directory at {d}/usercache/{s.user}/appcache/"
                      f"{run.yapp.app_id}/blockmgr-{_uuid(r)}")
-        dmem = unified_memory_max(s.sizing.driver_heap_bytes)
+        dmem = unified_memory_max(s.sizing.driver_heap_bytes, run.memory_fraction)
         log.info(t, "MemoryStore", f"MemoryStore started with capacity {bytes_to_string(dmem)}")
         log.info(t, "SparkEnv", "Registering OutputCommitCoordinator")
         t += r.randint(200, 500)
@@ -364,7 +364,7 @@ class _Driver:
 
     def broadcasts(self) -> None:
         run, log = self.run, self.log
-        dmem = unified_memory_max(run.spec.sizing.driver_heap_bytes)
+        dmem = unified_memory_max(run.spec.sizing.driver_heap_bytes, run.memory_fraction)
         used = 0
         for b in sorted(run.broadcasts.values(), key=lambda b: b.id):
             t = b.created

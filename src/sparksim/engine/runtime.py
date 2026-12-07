@@ -325,6 +325,8 @@ class StageRecord:
     failure: str | None = None  # StageInfo.failureReason: the stage was aborted or cancelled
     abort_tid: int | None = None  # the lost attempt whose failure aborted it (spark.task.maxFailures)
     native_funcs: list = field(default_factory=list)  # functions it evaluates that hold memory outside the heap
+    # functions with a static result cache it evaluates (model.memo): [(the operator's plan node, its caches)]
+    memo_nodes: list = field(default_factory=list)
     # Stage attempts (DAGScheduler). `run.stages[id]` is the stage's first record: attempt 0, or the skipped
     # stage a job re-created; every submitted attempt has its own record (`run.attempts_of`).
     partitions: list[int] | None = None  # task index -> partition (None: all, in order)
@@ -421,6 +423,9 @@ class AppRun:
         self.executor_by_id: dict[str, Executor] = {}
         self.yarn_log: list[tuple[int, str, object]] = []  # YARN/AM/driver happenings for the container logs
         self.conf = conf
+        # UnifiedMemoryManager: (heap - 300 MiB) * spark.memory.fraction, storageFraction of it safe from execution
+        self.memory_fraction = float(conf.get("spark.memory.fraction", cal.MEMORY_FRACTION))
+        self.storage_fraction = float(conf.get("spark.memory.storageFraction", cal.STORAGE_FRACTION))
         self.java_home = "/usr/lib/jvm/java-17-openjdk-amd64"
         self.nm_log_dir = "/data/1/yarn/container-logs"
         self.nm_local_dirs = "/data/1/yarn/nm,/data/2/yarn/nm,/data/3/yarn/nm"
@@ -536,6 +541,10 @@ class AppRun:
         self.caches: list[sqln.CachedRelation] = []
         self.storage_used: dict[str, int] = {}
         self.storage_log: dict[str, list[tuple[int, int]]] = {}
+        self.exec_held: dict[str, list[tuple[int, int]]] = {}  # executor -> (finish, execution memory) of its tasks
+        # UDFs' static result caches (model.memo): executor -> (launch, finish, rows, cache) of each task that passed
+        # rows to one; the JVM's map holds the distinct arguments of all of them
+        self.memo_log: dict[str, list[tuple[int, int, int, object]]] = {}
         self.cache_serializer = format(substream(seed, "cache-serializer").randrange(1 << 31), "x")
         # Task results to the driver: the TaskResultGetter pool (when each thread is free again), the executors whose
         # BlockManager the driver has a connection to (-> (opened at, ms it took)), the results' total per stage
@@ -1384,11 +1393,11 @@ class AppRun:
         size, rows, batches = block
         rel.blocks[part] = sqln.CachedBlock(ex.id, ex.host.name, size, rows, batches)
         used = self.storage_used.get(ex.id, 0) + size
-        unified = (ex.heap_bytes - cal.RESERVED_MEMORY) * cal.MEMORY_FRACTION
-        if used > unified * cal.STORAGE_FRACTION:
+        unified = (ex.heap_bytes - cal.RESERVED_MEMORY) * ex.memory_fraction
+        if used > unified * ex.storage_fraction:
             raise NotImplementedError(
                 f"executor {ex.id} would cache {used:,} bytes, more than its storage region "
-                f"({int(unified * cal.STORAGE_FRACTION):,}): blocks dropped to disk or evicted by execution memory "
+                f"({int(unified * ex.storage_fraction):,}): blocks dropped to disk or evicted by execution memory "
                 "are not modelled")
         self.storage_used[ex.id] = used
         self.storage_log.setdefault(ex.id, []).append((t, used))
@@ -1544,6 +1553,26 @@ class AppRun:
         base = stage.root
         return [r for (sid, _a), r in sorted(self.stage_attempts.items()) if sid == base.stage_id]
 
+    def memo_rows(self, ex_id: str, cache, t: float) -> float:
+        """Rows the executor's tasks had passed to a cached function by `t` (a running task's in proportion)."""
+        n = 0.0
+        for launch, finish, rows, c in self.memo_log.get(ex_id, ()):
+            if c is cache and launch < t:
+                n += rows if finish <= t else rows * (t - launch) / max(1, finish - launch)
+        return n
+
+    def retained_heap(self, ex_id: str, t: float) -> tuple[float, float]:
+        """(bytes, objects) the executor JVM's static result caches hold at `t` (model.memo): none without them."""
+        log = self.memo_log.get(ex_id)
+        if not log:
+            return 0.0, 0.0
+        size = objects = 0.0
+        for c in dict.fromkeys(e[3] for e in log):
+            b, o = c.heap(self.memo_rows(ex_id, c, t))
+            size += b
+            objects += o
+        return size, objects
+
     def stage_rec(self, stage_id: int, attempt: int) -> StageRecord:
         """The record of one stage attempt (attempt 0 of a never re-run stage: `run.stages[id]`)."""
         return self.stage_attempts.get((stage_id, attempt)) or self.stages[stage_id]
@@ -1596,8 +1625,8 @@ class AppRun:
                                 len(parts) if parts is not None else src.num_tasks, src.rdds, base.parent_ids,
                                 base.task_type, base.query, src.spec, plans=src.plans, ctx=src.ctx,
                                 exchange=base.exchange, top_scope=src.top_scope, plan_root=src.plan_root,
-                                scan_bcs=list(src.scan_bcs), native_funcs=list(src.native_funcs), partitions=parts,
-                                base=base)
+                                scan_bcs=list(src.scan_bcs), native_funcs=list(src.native_funcs),
+                                memo_nodes=list(src.memo_nodes), partitions=parts, base=base)
             stage.props = {**job.props, "resource.executor.cores": str(self.spec.sizing.cores)}
             self.stage_rng.setdefault(base.stage_id, substream(self.spec.seed, f"tasks/{base.stage_id}"))
             self.stage_nprng.setdefault(base.stage_id, numpy_rng(self.world_seed, f"blocks/{base.stage_id}"))
@@ -1816,6 +1845,7 @@ class AppRun:
                         if isinstance(s, ScanSource) and id(s.node) in self.scan_bc]
         rec.plan_root = plan_root
         rec.native_funcs = _native_funcs(plan_root)
+        rec.memo_nodes = _memo_nodes(spec)
         out_ex = None
         if isinstance(spec.sink, ShuffleSink):
             sink = spec.sink
@@ -1934,17 +1964,30 @@ class AppRun:
         key = (st.stage_id, st.attempt, ex.id)
         first = key not in self.compile_end
         wait = 0.0 if first else max(0.0, self.compile_end[key] - a.launch_time - 5)
-        unified = (ex.heap_bytes - cal.RESERVED_MEMORY) * cal.MEMORY_FRACTION
+        unified = (ex.heap_bytes - cal.RESERVED_MEMORY) * ex.memory_fraction
         # UnifiedMemoryManager: execution memory can't evict cached blocks inside the storage region
-        storage = min(self.storage_used.get(ex.id, 0), unified * cal.STORAGE_FRACTION)
+        cached = self.storage_used.get(ex.id, 0)
+        storage = min(cached, unified * ex.storage_fraction)
+        held = [h for h in self.exec_held.get(ex.id, ()) if h[0] > a.launch_time]  # the tasks still running
         py_worker = ""
         if st.spec.python:  # PythonWorkerFactory: a worker per concurrent task, reused by the next task (FIFO)
             n = self.py_workers.get(ex.id, 0)
             py_worker = "fresh" if n < ex.cores else "reused"
             self.py_workers[ex.id] = n + 1
+        retained, objects = self.retained_heap(ex.id, a.launch_time)
+        memo = {id(node): [(c, self.memo_rows(ex.id, c, a.launch_time)) for c in caches]
+                for node, caches in st.memo_nodes} if st.memo_nodes else None
         env = TaskEnv(ex, data_loc, cold, first, wait, int((unified - storage) / ex.cores),
-                      cache_local=plan.executor is None or plan.executor == ex.id, py_worker=py_worker)
+                      cache_local=plan.executor is None or plan.executor == ex.id, py_worker=py_worker,
+                      cached_bytes=cached, others_exec=float(sum(h[1] for h in held)), retained_bytes=retained,
+                      retained_objects=objects, memo=memo)
         res = simulate_task(st.ctx, plan, env, self.stage_rng[st.stage_id], self.stage_nprng[st.stage_id])
+        held.append((a.launch_time + res.duration_ms, res.exec_memory))
+        self.exec_held[ex.id] = held
+        for node, caches in st.memo_nodes:  # the rows this task passes to the functions, for the JVM's maps
+            rows = next((t.rows_in for t in res.trace if t.node is node), 0)
+            for c in caches:
+                self.memo_log.setdefault(ex.id, []).append((a.launch_time, a.launch_time + res.duration_ms, rows, c))
         if first:
             self.compile_end[key] = (a.launch_time + res.deserialize_ms
                                      + int(cal.CODEGEN_COMPILE_MS / ex.host.cpu_factor))
@@ -2190,6 +2233,32 @@ def _native_funcs(plan) -> list:
             visit(c)
 
     visit(plan)
+    return out
+
+
+def _memo_nodes(spec) -> list:
+    """The stage's operators that evaluate a function with a static result cache (`Func.cache`), with those
+    caches: [(plan node, [StaticCache, ...])], in the order the operators run."""
+    from ..sql.expr import Expr, Func
+
+    def expr(e, caches: list) -> None:
+        if isinstance(e, Func) and e.cache is not None and e.cache not in caches:
+            caches.append(e.cache)
+        if isinstance(e, Expr):
+            for c in e.children():
+                expr(c, caches)
+
+    out: list = []
+    for op in [*(o for side in spec.side_ops for o in side), *spec.ops]:
+        node = getattr(op, "node", None)
+        if node is None:
+            continue
+        caches: list = []
+        for v in vars(node).values():
+            for e in v if isinstance(v, (list, tuple)) else (v,):
+                expr(e, caches)
+        if caches:
+            out.append((node, caches))
     return out
 
 

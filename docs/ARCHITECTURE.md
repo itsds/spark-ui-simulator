@@ -77,6 +77,9 @@ engine/  runtime.py   the driver: executors register, one AdaptiveExecution per 
          fetchfail.py FetchFailed messages and fetch-error log lines from a stage's plan and RDD lineage
          emit.py      heartbeat-sampled executor metrics; events via Timeline + DriverLedger
 model/   memory.py    container RSS: committed heap (G1 growth) + native footprint vs the container size
+         g1.py        G1 under heap pressure: eden, young factor, evacuation failures, full-GC share and pause
+                      from what the old generation holds (ADR-066)
+         memo.py      a UDF's static result cache per executor JVM: entries after n rows, heap, work per row
 ```
 
 ## The YARN container logs (built in Phase 5)
@@ -88,6 +91,7 @@ AppRun records (log, yarn_log, task_records, broadcasts)
 yarnlogs/  executor.py  one executor's stderr: start-up, per task Got assigned / Running / broadcast fetch /
                         codegen / Reading File path / ShuffleBlockFetcherIterator / Parquet writer + commit /
                         spill / Finished, then "Driver commanded a shutdown" or "RECEIVED SIGNAL TERM"
+           gclog.py     one executor's stdout with -verbose:gc: its G1 log from the same heap state (ADR-066)
            driver.py    the AM container's stderr = the driver log: AM + SparkContext start-up, YarnAllocator,
                         executor registrations, DAGScheduler / TaskSetManager lines, executor loss, dynamic
                         allocation, shutdown (+ what the driver logs in reaction to executors: block updates,
@@ -277,6 +281,17 @@ way, the worker's wall time per row, GC, and the task thread's own CPU for rebui
 the task's run time, not to its Executor CPU Time. The first Python task on each executor core forks a worker
 (boot + init), later ones reuse one; the executor log gets a runner's `Times:` line per task. A Project with a
 `CodegenFallback` expression (`parse_url`) is not code-generated either.
+
+GC follows the heap's occupancy (Scenario 08, ADR-065, ADR-066). `model.g1.pressure` takes what an executor's old
+generation holds (the JVM's base, the MemoryStore's blocks, the running tasks' execution pages as whole humongous
+regions, and what user code retains) and gives G1's eden, the young GC factor and, once eden has no room, the share
+of time in full GCs (an allocation failure every `(heap − live) / fill`, two full compactions each, priced per GiB
+and per small object). A task's GC Time gets its executor's share at launch, the same for every task in the JVM: a
+task's GC Time is the JVM's pauses in its window. A UDF with `Func(cache=StaticCache(...))` keeps every distinct
+argument in a static map of its JVM: the runtime logs the rows each task passes to it (`AppRun.memo_log`), and
+`AppRun.retained_heap(executor, t)` is the map's bytes and objects then, which Spark's memory manager doesn't see.
+When the heap can't hold a task's grant next to them, the task gets what fits in whole pages, logs
+`TaskMemoryManager: Failed to allocate a page` and spills (`cost.model`, `TaskResult.page_failures`).
 
 Driver-side work (Scenario 11, ADR-062, ADR-063): `df.to_pandas(...)` (an `LCollect`) and a write over
 `spark.create_dataframe(...)` (an `LLocalRows`) run as `sql.aqe.StaticExecution`s, since a plan with no exchange

@@ -1,0 +1,66 @@
+# Scenario 08: the data platform's UDF release dp-udfs 2.4.0 adds a lookup cache to geoip_city.
+# After Scenario 03 the enrichment runs the fixed geo UDF (dp-udfs 2.3.2: one reader per executor JVM) with 4 GiB
+# of memoryOverhead and takes ~7 minutes. The platform team then released 2.4.0 "for performance": the UDF keeps
+# every IP address's city record in a static ConcurrentHashMap of its JVM and never evicts one. The job picked it
+# up through the shared --jars path the next night. A day's events carry ~112 M distinct client addresses, and each
+# executor's tasks see most of them: by the end of the events scan every executor holds 13-14 GiB of map entries
+# (~50 M entries, half a billion small objects in the old generation) that Spark's memory manager knows nothing
+# about. It still hands out execution memory as if the heap were empty, so the join's sorts fill the rest. G1 has
+# no room left for eden: young pauses come every second or so, then allocation failures, "To-space exhausted" and
+# pairs of full compactions of the whole map, 5-12 s each. Task GC Time goes from 2 % to over a third in the join
+# stage, every executor turns red on the Executors tab, the sorts spill (Spark's page allocations fail on the full
+# heap), and the job runs 3 minutes longer. Nothing fails: no lost executor, no OOM, no YARN kill.
+# Checked on real Spark 3.5.9 (reference/local/gc_pressure.txt): GC Time = the JVM's young, mixed and full pauses
+# in the task's window; the G1 cliff (no change until eden has no room, then full compactions every few seconds);
+# what a memoizing UDF's map costs per entry and per full GC (part C); the executors' -verbose:gc lines.
+# Schema: src/sparksim/scenario/schema.py. Generate: uv run sparksim generate 08-gc-pressure
+id: 08-gc-pressure
+title: "Red executors"
+difficulty: hard
+topics: [GC pressure, G1, Executors tab GC time, JVM heap, user code memory, UDF, spill, executor stdout GC log,
+         peak JVM memory metrics]
+summary: >-
+  The nightly clickstream enrichment ran three minutes longer than usual. It did not fail and the data volume is
+  normal, but every executor is red on the Executors tab. Find out what is eating the executors' time, why it
+  started last night, and what to do about it.
+
+job:                                          # the same job and cluster as 00, after Scenario 03's fix
+  workload: clickstream_enrichment
+  app_name: clickstream-daily-enrichment
+  user: svc_analytics
+  queue: etl
+  cluster:
+    cluster_timestamp: 1791902144377          # the active RM (rm1) started 2026-10-13 14:35 UTC
+    rm_standby_hosts: [rm2.hadoop.prod.internal]
+    rm_cluster_id: yarn-prod
+    rm_epoch: 23
+  # Scenario 03's fix: 4 GiB of memoryOverhead (the geo database's mapped pages, once per JVM)
+  executors: {instances: 40, cores: 4, memory: 16g, memory_overhead: 4g, driver_memory: 8g, driver_cores: 2}
+  conf:                                       # the cron wrapper's spark-submit (as in 03)
+    spark.yarn.queue: etl
+    spark.dynamicAllocation.enabled: false
+    spark.sql.shuffle.partitions: 2400
+    spark.sql.files.maxPartitionBytes: 256m
+    spark.sql.sources.partitionOverwriteMode: dynamic
+    spark.serializer: org.apache.spark.serializer.KryoSerializer
+    spark.sql.adaptive.skewJoin.enabled: false
+    spark.executor.extraJavaOptions: "-verbose:gc"   # added during Scenario 03's incident (DATA-4411), kept since
+
+runs:
+  last_good:
+    label: "Last good run: 2026-11-18 (dt=2026-11-17), dp-udfs 2.3.2"
+    app_seq: 50906
+    seed: 20261117
+    started_at: "2026-11-18T02:10:07.311Z"
+    # geo_city from the fixed UDF (dp-udfs 2.3.2, one reader per executor JVM), shipped with --jars
+    params: {dt: "2026-11-17", geo_udf: true, geo_reader: per_executor}
+  incident:
+    label: "Incident run: 2026-11-19 (dt=2026-11-18), dp-udfs 2.4.0"
+    app_seq: 51087
+    seed: 20261118
+    started_at: "2026-11-19T02:10:06.894Z"
+    # dp-udfs 2.4.0 (released by the data platform team 2026-11-18 16:05 UTC, PLAT-2207 "geoip_city: cache
+    # lookups per address"): the same UDF over a static ConcurrentHashMap of every address's record, no size
+    # limit, no eviction. The job's submit options didn't change; the cron wrapper resolves the platform's
+    # "current" UDF jar. Same executors, the same data volume.
+    params: {dt: "2026-11-18", geo_udf: true, geo_reader: per_executor, geo_cache: unbounded}

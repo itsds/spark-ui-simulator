@@ -398,7 +398,9 @@ def _task_work(log, run: AppRun, ex: Executor, w: _Work, st: _State, rng: random
     to_wall = _wall_clock(t, run_end, res.run_ms)
     if m.memory_bytes_spilled > 0:
         thread = st.threads.get(tk.task_id, THREAD_ID_BASE)
-        page = page_size(ex.heap_bytes, ex.cores)
+        page = page_size(ex.heap_bytes, ex.cores, ex.memory_fraction)
+        if res.page_failures:
+            _page_failure_lines(log, page, res, windows, to_wall)
         _spill_lines(log, thread, page, res.exec_memory, windows, to_wall)
         if res.shuffle_sorter is not None and res.shuffle_sorter.spill > 0:
             _shuffle_spill_lines(log, tk.task_id, thread, page, res, windows, to_wall)
@@ -522,6 +524,18 @@ def _fill_windows(res) -> list[tuple[object, float, float]]:
         windows.append([op, clock, clock + dur])
         clock += dur
     return [(op, a, side_end if b is None else b) for op, a, b in windows]
+
+
+def _page_failure_lines(log: ContainerLog, page: int, res, windows, to_wall) -> None:
+    """`TaskMemoryManager.allocatePage`: the memory manager granted a page the heap couldn't hold (the JVM threw
+    OutOfMemoryError after its full GCs); it keeps the grant as acquired-but-unused and tries again, which makes the
+    task spill. One WARN per failed page, each just before the spill it causes."""
+    spilling = [(a, b) for op, a, b in windows if op.spill > 0]
+    a, b = spilling[0] if spilling else (0.0, float(res.run_ms))
+    n = res.page_failures
+    for i in range(n):
+        log.warn(to_wall(a + (b - a) * (i + 1) / (n + 1)) - 1, "TaskMemoryManager",
+                 f"Failed to allocate a page ({page} bytes), try again.")
 
 
 def _spill_lines(log: ContainerLog, thread: int, page: int, cap: int, windows, to_wall) -> None:

@@ -1,0 +1,521 @@
+GC pressure on real Spark 3.5.9: local-cluster[2,2,*], 2 executor JVMs x 2 cores, JDK 17, G1 (default)
+events 20,000,000, customers 600,000, pages 46,261; shuffle partitions 400, AQE coalescing (16m)
+
+======================================================================================================================
+A/L: executors 3g heap, spark.memory.fraction 0.6, wide cached enriched   app app-20261206165848-0000
+  BlockManager Maximum Memory (unified): exec 0 1,663 MiB, exec 1 1,663 MiB
+  wall time (Python's clock): write 92.4 s, funnel 6.2 s, activity 8.0 s, total 106.7 s
+  job   0    3.6 s  stages [0]  
+  job   1    0.1 s  stages [1]  
+  job   2    0.7 s  stages [2]  
+  job   3    3.0 s  stages [3]  L1: write events_enriched
+  job   4    1.5 s  stages [4]  L1: write events_enriched
+  job   5   19.6 s  stages [5]  L1: write events_enriched
+  job   6   35.6 s  stages [6, 7, 8]  L1: write events_enriched
+  job   7   29.7 s  stages [9, 10, 11]  L1: write events_enriched
+  job   8    5.1 s  stages [12, 13, 14]  L2: daily_funnel
+  job   9    0.8 s  stages [15, 16, 17, 18]  L2: daily_funnel
+  job  10    7.7 s  stages [19, 20, 21]  L3: customer_daily_activity
+  stage tasks    run s    GC s  GC %  run med  GC med  GC max peakExec med MiB spill MiB  name
+      0     1      0.4     0.0   6.0      383      23      23                0         0  parquet at NativeMethodAccessorImpl.java
+      1     1      0.0     0.0   0.0       14       0       0                0         0  parquet at NativeMethodAccessorImpl.java
+      2     1      0.3     0.0   3.2      342      11      11                0         0  parquet at NativeMethodAccessorImpl.java
+      3     2      4.8     0.2   4.2     2412     102     111               40         0  parquet at NativeMethodAccessorImpl.java
+      4     1      1.2     0.1   4.9     1192      58      58                0         0  $anonfun$withThreadLocalCaptured$1 at Fu
+      5     6     60.3     1.8   3.0    12526     379     495              738         0  parquet at NativeMethodAccessorImpl.java
+      8   400    134.9     2.9   2.2      311       0      63               66         0  parquet at NativeMethodAccessorImpl.java
+     11   400    106.0     1.2   1.1      235       0      43               34         0  parquet at NativeMethodAccessorImpl.java
+     14   400     15.5     0.9   5.6       32       0      26               32         0  parquet at NativeMethodAccessorImpl.java
+     18     4      2.4     0.0   0.6      640       0      15               64         0  parquet at NativeMethodAccessorImpl.java
+     21   400     19.2     0.4   2.2       43       0      15               65         0  parquet at NativeMethodAccessorImpl.java
+  all tasks: run 344.9 s, GC 7.5 s (2.2 %), CPU 246.5 s
+  Executors tab (Task Time = sum of task durations, GC Time = sum of task GC; red when GC > 10 % of it):
+    exec 0: 819 tasks, Task Time 189.6 s (GC 3.9 s) = 2.1 % ; cached peak 774 MiB; peaks at heartbeats: JVMHeapMemory 1,890 MiB, OnHeapStorage 779 MiB, OnHeapExecution 992 MiB, Minor 144 / 2048 ms, Major 0 / 0 ms, Total 2048 ms
+    exec 1: 797 tasks, Task Time 193.9 s (GC 3.6 s) = 1.9 % ; cached peak 754 MiB; peaks at heartbeats: JVMHeapMemory 2,255 MiB, OnHeapStorage 759 MiB, OnHeapExecution 1,472 MiB, Minor 131 / 1797 ms, Major 0 / 0 ms, Total 1797 ms
+    exec 0 G1 log: 258 pauses, sum 2.65 s (2.09 s without Remark/Cleanup); cleanup 56 x 0.4 ms (max 5), mixed 5 x 17.5 ms (max 28), remark 56 x 9.7 ms (max 25), young 54 x 17.1 ms (max 37), young-cs 82 x 11.9 ms (max 29), young-pm 5 x 19.1 ms (max 31); Concurrent Mark Cycle 56, Concurrent Undo Cycle 26, Pause Cleanup 56, Pause Remark 56
+      allocated 64.4 GiB in 120 s of task CPU: 550 MiB per CPU-second
+      heap after young GCs (MiB): median 1058, max 1658; eden target after GC (regions of 2 MiB): median 356, min 4; heap committed max 2950 MiB
+    exec 1 G1 log: 204 pauses, sum 2.20 s (1.94 s without Remark/Cleanup); cleanup 30 x 0.4 ms (max 4), mixed 6 x 6.9 ms (max 15), remark 30 x 8.4 ms (max 22), young 57 x 18.4 ms (max 47), young-cs 75 x 10.9 ms (max 33), young-pm 6 x 5.8 ms (max 11); Concurrent Mark Cycle 31, Concurrent Undo Cycle 45, Pause Cleanup 30, Pause Remark 30
+      allocated 66.3 GiB in 127 s of task CPU: 537 MiB per CPU-second
+      heap after young GCs (MiB): median 1628, max 1821; eden target after GC (regions of 2 MiB): median 379, min 4; heap committed max 2870 MiB
+  exec 0 stdout (verbatim excerpts):
+    [0.000s][warning][gc] -XX:+PrintGCDetails is deprecated. Will use -Xlog:gc* instead.
+    [0.004s][info   ][gc] Using G1
+    [0.010s][info   ][gc,init] Version: 17.0.21.1+2-1-24.04.1-Ubuntu (release)
+    [0.010s][info   ][gc,init] CPUs: 4 total, 4 available
+    [0.010s][info   ][gc,init] Memory: 13674M
+    [0.010s][info   ][gc,init] Large Page Support: Disabled
+    [0.010s][info   ][gc,init] NUMA Support: Disabled
+    [0.010s][info   ][gc,init] Compressed Oops: Enabled (Zero based)
+    [0.010s][info   ][gc,init] Heap Region Size: 2M
+    [0.010s][info   ][gc,init] Heap Min Capacity: 8M
+    [0.010s][info   ][gc,init] Heap Initial Capacity: 214M
+    [0.010s][info   ][gc,init] Heap Max Capacity: 3G
+    [0.010s][info   ][gc,init] Pre-touch: Disabled
+    [0.010s][info   ][gc,init] Parallel Workers: 4
+    [0.010s][info   ][gc,init] Concurrent Workers: 1
+    [0.010s][info   ][gc,init] Concurrent Refinement Workers: 4
+    [0.010s][info   ][gc,init] Periodic GC: Disabled
+    [0.022s][info   ][gc,metaspace] CDS archive(s) mapped at: [0x00007f9b03000000-0x00007f9b03bcb000-0x00007f9b03bcb000), size 12365824, SharedBaseAddress: 0x00007f9b03000000, ArchiveRelocationMode: 1.
+    ... (Pause Young (Concurrent Start))
+    [2.272s][info   ][gc,start    ] GC(4) Pause Young (Concurrent Start) (Metadata GC Threshold)
+    [2.272s][info   ][gc,task     ] GC(4) Using 4 workers of 4 for evacuation
+    [2.283s][info   ][gc,phases   ] GC(4)   Pre Evacuate Collection Set: 0.11ms
+    [2.283s][info   ][gc,phases   ] GC(4)   Merge Heap Roots: 0.06ms
+    [2.283s][info   ][gc,phases   ] GC(4)   Evacuate Collection Set: 10.95ms
+    [2.283s][info   ][gc,phases   ] GC(4)   Post Evacuate Collection Set: 0.41ms
+    [2.283s][info   ][gc,phases   ] GC(4)   Other: 0.18ms
+    [2.283s][info   ][gc,heap     ] GC(4) Eden regions: 14->0(61)
+    [2.283s][info   ][gc,heap     ] GC(4) Survivor regions: 2->3(8)
+    [2.283s][info   ][gc,heap     ] GC(4) Old regions: 8->8
+    [2.283s][info   ][gc,heap     ] GC(4) Archive regions: 2->2
+    [2.283s][info   ][gc,heap     ] GC(4) Humongous regions: 3->3
+    [2.283s][info   ][gc,metaspace] GC(4) Metaspace: 21253K(21504K)->21253K(21504K) NonClass: 18325K(18432K)->18325K(18432K) Class: 2927K(3072K)->2927K(3072K)
+    [2.283s][info   ][gc          ] GC(4) Pause Young (Concurrent Start) (Metadata GC Threshold) 54M->28M(218M) 11.724ms
+    [2.283s][info   ][gc,cpu      ] GC(4) User=0.03s Sys=0.00s Real=0.01s
+    ... (Pause Remark)
+    [2.284s][info   ][gc          ] GC(5) Concurrent Mark Cycle
+    [2.284s][info   ][gc,marking  ] GC(5) Concurrent Clear Claimed Marks
+    [2.284s][info   ][gc,marking  ] GC(5) Concurrent Clear Claimed Marks 0.025ms
+    [2.284s][info   ][gc,marking  ] GC(5) Concurrent Scan Root Regions
+    [2.288s][info   ][gc,marking  ] GC(5) Concurrent Scan Root Regions 4.001ms
+    [2.288s][info   ][gc,marking  ] GC(5) Concurrent Mark
+    [2.288s][info   ][gc,marking  ] GC(5) Concurrent Mark From Roots
+    [2.288s][info   ][gc,task     ] GC(5) Using 1 workers of 1 for marking
+    [2.313s][info   ][gc,marking  ] GC(5) Concurrent Mark From Roots 25.064ms
+    [2.313s][info   ][gc,marking  ] GC(5) Concurrent Preclean
+    [2.313s][info   ][gc,marking  ] GC(5) Concurrent Preclean 0.045ms
+    [2.319s][info   ][gc,start    ] GC(5) Pause Remark
+    [2.329s][info   ][gc          ] GC(5) Pause Remark 31M->31M(120M) 9.615ms
+    [2.329s][info   ][gc,cpu      ] GC(5) User=0.01s Sys=0.00s Real=0.00s
+    [2.330s][info   ][gc,marking  ] GC(5) Concurrent Mark 41.287ms
+    [2.330s][info   ][gc,marking  ] GC(5) Concurrent Rebuild Remembered Sets
+    [2.332s][info   ][gc,marking  ] GC(5) Concurrent Rebuild Remembered Sets 2.105ms
+    [2.332s][info   ][gc,start    ] GC(5) Pause Cleanup
+    [2.332s][info   ][gc          ] GC(5) Pause Cleanup 31M->31M(120M) 0.085ms
+    [2.332s][info   ][gc,cpu      ] GC(5) User=0.00s Sys=0.00s Real=0.00s
+    [2.332s][info   ][gc,marking  ] GC(5) Concurrent Cleanup for Next Mark
+    [2.338s][info   ][gc,marking  ] GC(5) Concurrent Cleanup for Next Mark 6.321ms
+    [2.338s][info   ][gc          ] GC(5) Concurrent Mark Cycle 54.503ms
+    ... (Pause Young (Mixed))
+    [34.238s][info   ][gc,start    ] GC(122) Pause Young (Mixed) (G1 Evacuation Pause)
+    [34.238s][info   ][gc,task     ] GC(122) Using 4 workers of 4 for evacuation
+    [34.252s][info   ][gc,phases   ] GC(122)   Pre Evacuate Collection Set: 0.15ms
+    [34.252s][info   ][gc,phases   ] GC(122)   Merge Heap Roots: 0.06ms
+    [34.252s][info   ][gc,phases   ] GC(122)   Evacuate Collection Set: 13.42ms
+    [34.252s][info   ][gc,phases   ] GC(122)   Post Evacuate Collection Set: 0.62ms
+    [34.252s][info   ][gc,phases   ] GC(122)   Other: 0.13ms
+    [34.252s][info   ][gc,heap     ] GC(122) Eden regions: 33->0(638)
+    [34.252s][info   ][gc,heap     ] GC(122) Survivor regions: 40->6(10)
+    [34.252s][info   ][gc,heap     ] GC(122) Old regions: 29->65
+    [34.252s][info   ][gc,heap     ] GC(122) Archive regions: 2->2
+    [34.252s][info   ][gc,heap     ] GC(122) Humongous regions: 539->539
+    [34.252s][info   ][gc,metaspace] GC(122) Metaspace: 69605K(70528K)->69605K(70528K) NonClass: 61159K(61632K)->61159K(61632K) Class: 8446K(8896K)->8446K(8896K)
+    [34.252s][info   ][gc          ] GC(122) Pause Young (Mixed) (G1 Evacuation Pause) 1280M->1219M(2950M) 14.439ms
+    [34.252s][info   ][gc,cpu      ] GC(122) User=0.02s Sys=0.00s Real=0.01s
+  (3,604 lines of stdout)
+
+======================================================================================================================
+A/I: executors 2g heap, spark.memory.fraction 0.9, wide cached enriched   app app-20261206170038-0000
+  BlockManager Maximum Memory (unified): exec 0 1,573 MiB, exec 1 1,573 MiB
+  wall time (Python's clock): write 87.6 s, funnel 6.3 s, activity 7.7 s, total 101.6 s
+  job   0    3.7 s  stages [0]  
+  job   1    0.7 s  stages [1]  
+  job   2    0.1 s  stages [2]  
+  job   3    2.6 s  stages [3]  I1: write events_enriched
+  job   4    1.3 s  stages [4]  I1: write events_enriched
+  job   5   16.9 s  stages [5]  I1: write events_enriched
+  job   6   34.1 s  stages [6, 7, 8]  I1: write events_enriched
+  job   7   30.1 s  stages [9, 10, 11]  I1: write events_enriched
+  job   8    5.3 s  stages [12, 13, 14]  I2: daily_funnel
+  job   9    0.8 s  stages [15, 16, 17, 18]  I2: daily_funnel
+  job  10    7.5 s  stages [19, 20, 21]  I3: customer_daily_activity
+  stage tasks    run s    GC s  GC %  run med  GC med  GC max peakExec med MiB spill MiB  name
+      0     1      0.4     0.0   7.7      378      29      29                0         0  parquet at NativeMethodAccessorImpl.java
+      1     1      0.3     0.0   4.6      323      15      15                0         0  parquet at NativeMethodAccessorImpl.java
+      2     1      0.0     0.0  38.5       13       5       5                0         0  parquet at NativeMethodAccessorImpl.java
+      3     2      4.0     0.2   4.8     2007      96      96               40         0  parquet at NativeMethodAccessorImpl.java
+      4     1      1.1     0.1   5.5     1080      59      59                0         0  $anonfun$withThreadLocalCaptured$1 at Fu
+      5     6     49.9     1.6   3.2    10096     313     413              738         0  parquet at NativeMethodAccessorImpl.java
+      8   400    129.7     5.4   4.1      299      12      61               66         0  parquet at NativeMethodAccessorImpl.java
+     11   400    105.5     3.0   2.8      230       0      52               34         0  parquet at NativeMethodAccessorImpl.java
+     14   400     16.7     0.8   4.8       35       0      34               32         0  parquet at NativeMethodAccessorImpl.java
+     18     4      2.4     0.1   4.6      581      28      55               64         0  parquet at NativeMethodAccessorImpl.java
+     21   400     18.8     0.3   1.6       44       0      18               65         0  parquet at NativeMethodAccessorImpl.java
+  all tasks: run 328.9 s, GC 11.5 s (3.5 %), CPU 227.2 s
+  Executors tab (Task Time = sum of task durations, GC Time = sum of task GC; red when GC > 10 % of it):
+    exec 0: 812 tasks, Task Time 183.5 s (GC 6.5 s) = 3.5 % ; cached peak 767 MiB; peaks at heartbeats: JVMHeapMemory 1,626 MiB, OnHeapStorage 772 MiB, OnHeapExecution 132 MiB, Minor 290 / 3332 ms, Major 0 / 0 ms, Total 3332 ms
+    exec 1: 804 tasks, Task Time 182.0 s (GC 5.0 s) = 2.7 % ; cached peak 761 MiB; peaks at heartbeats: JVMHeapMemory 1,714 MiB, OnHeapStorage 766 MiB, OnHeapExecution 208 MiB, Minor 237 / 2604 ms, Major 0 / 0 ms, Total 2604 ms
+    exec 0 G1 log: 452 pauses, sum 4.22 s (3.40 s without Remark/Cleanup); cleanup 79 x 0.4 ms (max 4), mixed 43 x 12.5 ms (max 35), remark 79 x 9.9 ms (max 32), young 115 x 13.0 ms (max 44), young-cs 93 x 8.7 ms (max 46), young-pm 43 x 13.0 ms (max 31); Concurrent Mark Cycle 79, Concurrent Undo Cycle 14, Pause Cleanup 79, Pause Remark 79
+      allocated 67.4 GiB in 113 s of task CPU: 612 MiB per CPU-second
+      heap after young GCs (MiB): median 1010, max 1635; eden target after GC (regions of 1 MiB): median 282, min 1; heap committed max 2048 MiB
+    exec 1 G1 log: 384 pauses, sum 3.52 s (2.66 s without Remark/Cleanup); cleanup 71 x 0.5 ms (max 4), mixed 55 x 11.5 ms (max 39), remark 71 x 11.7 ms (max 38), young 47 x 12.3 ms (max 25), young-cs 86 x 9.9 ms (max 31), young-pm 54 x 11.1 ms (max 23); Concurrent Mark Cycle 71, Concurrent Undo Cycle 15, Pause Cleanup 71, Pause Remark 71
+      allocated 64.3 GiB in 114 s of task CPU: 575 MiB per CPU-second
+      heap after young GCs (MiB): median 1172, max 1663; eden target after GC (regions of 1 MiB): median 461, min 8; heap committed max 2048 MiB
+  exec 0 stdout (verbatim excerpts):
+    [0.001s][warning][gc] -XX:+PrintGCDetails is deprecated. Will use -Xlog:gc* instead.
+    [0.006s][info   ][gc] Using G1
+    [0.015s][info   ][gc,init] Version: 17.0.21.1+2-1-24.04.1-Ubuntu (release)
+    [0.015s][info   ][gc,init] CPUs: 4 total, 4 available
+    [0.015s][info   ][gc,init] Memory: 13674M
+    [0.015s][info   ][gc,init] Large Page Support: Disabled
+    [0.015s][info   ][gc,init] NUMA Support: Disabled
+    [0.015s][info   ][gc,init] Compressed Oops: Enabled (32-bit)
+    [0.015s][info   ][gc,init] Heap Region Size: 1M
+    [0.015s][info   ][gc,init] Heap Min Capacity: 8M
+    [0.015s][info   ][gc,init] Heap Initial Capacity: 214M
+    [0.015s][info   ][gc,init] Heap Max Capacity: 2G
+    [0.015s][info   ][gc,init] Pre-touch: Disabled
+    [0.015s][info   ][gc,init] Parallel Workers: 4
+    [0.015s][info   ][gc,init] Concurrent Workers: 1
+    [0.015s][info   ][gc,init] Concurrent Refinement Workers: 4
+    [0.015s][info   ][gc,init] Periodic GC: Disabled
+    [0.029s][info   ][gc,metaspace] CDS archive(s) mapped at: [0x00007fa99b000000-0x00007fa99bbcb000-0x00007fa99bbcb000), size 12365824, SharedBaseAddress: 0x00007fa99b000000, ArchiveRelocationMode: 1.
+    ... (Pause Young (Concurrent Start))
+    [2.032s][info   ][gc,start    ] GC(3) Pause Young (Concurrent Start) (Metadata GC Threshold)
+    [2.032s][info   ][gc,task     ] GC(3) Using 4 workers of 4 for evacuation
+    [2.053s][info   ][gc,phases   ] GC(3)   Pre Evacuate Collection Set: 0.29ms
+    [2.053s][info   ][gc,phases   ] GC(3)   Merge Heap Roots: 0.08ms
+    [2.053s][info   ][gc,phases   ] GC(3)   Evacuate Collection Set: 18.65ms
+    [2.053s][info   ][gc,phases   ] GC(3)   Post Evacuate Collection Set: 0.90ms
+    [2.053s][info   ][gc,phases   ] GC(3)   Other: 0.22ms
+    [2.053s][info   ][gc,heap     ] GC(3) Eden regions: 41->0(122)
+    [2.053s][info   ][gc,heap     ] GC(3) Survivor regions: 2->6(15)
+    [2.053s][info   ][gc,heap     ] GC(3) Old regions: 12->12
+    [2.053s][info   ][gc,heap     ] GC(3) Archive regions: 2->2
+    [2.053s][info   ][gc,heap     ] GC(3) Humongous regions: 9->9
+    [2.053s][info   ][gc,metaspace] GC(3) Metaspace: 21223K(21504K)->21223K(21504K) NonClass: 18292K(18432K)->18292K(18432K) Class: 2930K(3072K)->2930K(3072K)
+    [2.053s][info   ][gc          ] GC(3) Pause Young (Concurrent Start) (Metadata GC Threshold) 64M->27M(216M) 20.194ms
+    [2.053s][info   ][gc,cpu      ] GC(3) User=0.01s Sys=0.01s Real=0.02s
+    ... (Pause Remark)
+    [2.053s][info   ][gc          ] GC(4) Concurrent Mark Cycle
+    [2.053s][info   ][gc,marking  ] GC(4) Concurrent Clear Claimed Marks
+    [2.053s][info   ][gc,marking  ] GC(4) Concurrent Clear Claimed Marks 0.024ms
+    [2.053s][info   ][gc,marking  ] GC(4) Concurrent Scan Root Regions
+    [2.057s][info   ][gc,marking  ] GC(4) Concurrent Scan Root Regions 4.155ms
+    [2.057s][info   ][gc,marking  ] GC(4) Concurrent Mark
+    [2.057s][info   ][gc,marking  ] GC(4) Concurrent Mark From Roots
+    [2.057s][info   ][gc,task     ] GC(4) Using 1 workers of 1 for marking
+    [2.061s][info   ][gc,marking  ] GC(4) Concurrent Mark From Roots 4.078ms
+    [2.061s][info   ][gc,marking  ] GC(4) Concurrent Preclean
+    [2.061s][info   ][gc,marking  ] GC(4) Concurrent Preclean 0.037ms
+    [2.061s][info   ][gc,start    ] GC(4) Pause Remark
+    [2.064s][info   ][gc          ] GC(4) Pause Remark 27M->27M(100M) 2.491ms
+    [2.064s][info   ][gc,cpu      ] GC(4) User=0.00s Sys=0.00s Real=0.00s
+    [2.068s][info   ][gc,marking  ] GC(4) Concurrent Mark 11.098ms
+    [2.068s][info   ][gc,marking  ] GC(4) Concurrent Rebuild Remembered Sets
+    [2.070s][info   ][gc,marking  ] GC(4) Concurrent Rebuild Remembered Sets 2.002ms
+    [2.077s][info   ][gc,start    ] GC(4) Pause Cleanup
+    [2.077s][info   ][gc          ] GC(4) Pause Cleanup 27M->27M(100M) 0.119ms
+    [2.077s][info   ][gc,cpu      ] GC(4) User=0.00s Sys=0.00s Real=0.00s
+    [2.077s][info   ][gc,marking  ] GC(4) Concurrent Cleanup for Next Mark
+    [2.078s][info   ][gc,marking  ] GC(4) Concurrent Cleanup for Next Mark 1.166ms
+    [2.078s][info   ][gc          ] GC(4) Concurrent Mark Cycle 25.272ms
+    ... (Pause Young (Mixed))
+    [3.872s][info   ][gc,start    ] GC(6) Pause Young (Mixed) (G1 Evacuation Pause)
+    [3.872s][info   ][gc,task     ] GC(6) Using 2 workers of 4 for evacuation
+    [3.882s][info   ][gc,phases   ] GC(6)   Pre Evacuate Collection Set: 0.14ms
+    [3.882s][info   ][gc,phases   ] GC(6)   Merge Heap Roots: 0.06ms
+    [3.882s][info   ][gc,phases   ] GC(6)   Evacuate Collection Set: 9.17ms
+    [3.882s][info   ][gc,phases   ] GC(6)   Post Evacuate Collection Set: 0.72ms
+    [3.882s][info   ][gc,phases   ] GC(6)   Other: 0.10ms
+    [3.882s][info   ][gc,heap     ] GC(6) Eden regions: 1->0(38)
+    [3.882s][info   ][gc,heap     ] GC(6) Survivor regions: 7->1(1)
+    [3.882s][info   ][gc,heap     ] GC(6) Old regions: 14->20
+    [3.882s][info   ][gc,heap     ] GC(6) Archive regions: 2->2
+    [3.882s][info   ][gc,heap     ] GC(6) Humongous regions: 9->9
+    [3.882s][info   ][gc,metaspace] GC(6) Metaspace: 34570K(34880K)->34570K(34880K) NonClass: 29925K(30080K)->29925K(30080K) Class: 4644K(4800K)->4644K(4800K)
+    [3.882s][info   ][gc          ] GC(6) Pause Young (Mixed) (G1 Evacuation Pause) 31M->30M(100M) 10.239ms
+    [3.882s][info   ][gc,cpu      ] GC(6) User=0.02s Sys=0.00s Real=0.01s
+  (6,305 lines of stdout)
+
+======================================================================================================================
+A/D: executors 2g heap, spark.memory.fraction 0.6, wide cached enriched   app app-20261206170223-0000
+  BlockManager Maximum Memory (unified): exec 0 1,049 MiB, exec 1 1,049 MiB
+  wall time (Python's clock): write 85.6 s, funnel 6.1 s, activity 8.3 s, total 100.0 s
+  job   0    3.6 s  stages [0]  
+  job   1    0.7 s  stages [1]  
+  job   2    0.1 s  stages [2]  
+  job   3    2.9 s  stages [3]  D1: write events_enriched
+  job   4    1.3 s  stages [4]  D1: write events_enriched
+  job   5   16.7 s  stages [5]  D1: write events_enriched
+  job   6   32.3 s  stages [6, 7, 8]  D1: write events_enriched
+  job   7   30.2 s  stages [9, 10, 11]  D1: write events_enriched
+  job   8    5.2 s  stages [12, 13, 14]  D2: daily_funnel
+  job   9    0.8 s  stages [15, 16, 17, 18]  D2: daily_funnel
+  job  10    8.0 s  stages [19, 20, 21]  D3: customer_daily_activity
+  stage tasks    run s    GC s  GC %  run med  GC med  GC max peakExec med MiB spill MiB  name
+      0     1      0.4     0.0   2.7      364      10      10                0         0  parquet at NativeMethodAccessorImpl.java
+      1     1      0.3     0.0   5.4      334      18      18                0         0  parquet at NativeMethodAccessorImpl.java
+      2     1      0.0     0.0   0.0       24       0       0                0         0  parquet at NativeMethodAccessorImpl.java
+      3     2      4.8     0.3   6.3     2416     151     157               40         0  parquet at NativeMethodAccessorImpl.java
+      4     1      1.1     0.1   5.3     1096      58      58                0         0  $anonfun$withThreadLocalCaptured$1 at Fu
+      5     6     51.8     1.3   2.5    10680     266     367              514      1792  parquet at NativeMethodAccessorImpl.java
+      8   400    122.7     4.2   3.4      279       9      49               66         0  parquet at NativeMethodAccessorImpl.java
+     11   400    108.2     2.5   2.3      243       0      33               34         0  parquet at NativeMethodAccessorImpl.java
+     14   400     16.4     0.8   4.8       34       0      31               32         0  parquet at NativeMethodAccessorImpl.java
+     18     4      2.5     0.1   2.1      638      13      26               64         0  parquet at NativeMethodAccessorImpl.java
+     21   400     19.9     0.4   2.0       46       0      15               65         0  parquet at NativeMethodAccessorImpl.java
+  all tasks: run 328.0 s, GC 9.6 s (2.9 %), CPU 232.1 s
+  Executors tab (Task Time = sum of task durations, GC Time = sum of task GC; red when GC > 10 % of it):
+    exec 0: 809 tasks, Task Time 184.3 s (GC 5.4 s) = 2.9 % ; cached peak 763 MiB; peaks at heartbeats: JVMHeapMemory 1,566 MiB, OnHeapStorage 768 MiB, OnHeapExecution 290 MiB, Minor 251 / 2758 ms, Major 0 / 0 ms, Total 2758 ms
+    exec 1: 807 tasks, Task Time 180.5 s (GC 4.2 s) = 2.3 % ; cached peak 766 MiB; peaks at heartbeats: JVMHeapMemory 1,788 MiB, OnHeapStorage 770 MiB, OnHeapExecution 204 MiB, Minor 191 / 2201 ms, Major 0 / 0 ms, Total 2201 ms
+    exec 0 G1 log: 345 pauses, sum 3.28 s (2.82 s without Remark/Cleanup); cleanup 45 x 0.5 ms (max 5), mixed 22 x 10.7 ms (max 37), remark 45 x 9.6 ms (max 24), young 159 x 11.3 ms (max 33), young-cs 52 x 9.9 ms (max 20), young-pm 22 x 12.2 ms (max 25); Concurrent Mark Cycle 45, Concurrent Undo Cycle 7, Pause Cleanup 45, Pause Remark 45
+      allocated 67.0 GiB in 117 s of task CPU: 585 MiB per CPU-second
+      heap after young GCs (MiB): median 1230, max 1317; eden target after GC (regions of 1 MiB): median 236, min 8; heap committed max 2048 MiB
+    exec 1 G1 log: 290 pauses, sum 2.91 s (2.28 s without Remark/Cleanup); cleanup 46 x 0.7 ms (max 8), mixed 39 x 11.7 ms (max 25), remark 46 x 13.0 ms (max 28), young 55 x 11.6 ms (max 26), young-cs 66 x 10.9 ms (max 23), young-pm 38 x 12.1 ms (max 24); Concurrent Mark Cycle 46, Concurrent Undo Cycle 20, Pause Cleanup 46, Pause Remark 46
+      allocated 62.5 GiB in 115 s of task CPU: 557 MiB per CPU-second
+      heap after young GCs (MiB): median 1181, max 1289; eden target after GC (regions of 1 MiB): median 479, min 7; heap committed max 2048 MiB
+  exec 0 stdout (verbatim excerpts):
+    [0.001s][warning][gc] -XX:+PrintGCDetails is deprecated. Will use -Xlog:gc* instead.
+    [0.009s][info   ][gc] Using G1
+    [0.017s][info   ][gc,init] Version: 17.0.21.1+2-1-24.04.1-Ubuntu (release)
+    [0.017s][info   ][gc,init] CPUs: 4 total, 4 available
+    [0.017s][info   ][gc,init] Memory: 13674M
+    [0.017s][info   ][gc,init] Large Page Support: Disabled
+    [0.017s][info   ][gc,init] NUMA Support: Disabled
+    [0.017s][info   ][gc,init] Compressed Oops: Enabled (32-bit)
+    [0.017s][info   ][gc,init] Heap Region Size: 1M
+    [0.017s][info   ][gc,init] Heap Min Capacity: 8M
+    [0.017s][info   ][gc,init] Heap Initial Capacity: 214M
+    [0.017s][info   ][gc,init] Heap Max Capacity: 2G
+    [0.017s][info   ][gc,init] Pre-touch: Disabled
+    [0.017s][info   ][gc,init] Parallel Workers: 4
+    [0.017s][info   ][gc,init] Concurrent Workers: 1
+    [0.017s][info   ][gc,init] Concurrent Refinement Workers: 4
+    [0.017s][info   ][gc,init] Periodic GC: Disabled
+    [0.036s][info   ][gc,metaspace] CDS archive(s) mapped at: [0x00007f9db3000000-0x00007f9db3bcb000-0x00007f9db3bcb000), size 12365824, SharedBaseAddress: 0x00007f9db3000000, ArchiveRelocationMode: 1.
+    ... (Pause Young (Concurrent Start))
+    [1.933s][info   ][gc,start    ] GC(3) Pause Young (Concurrent Start) (Metadata GC Threshold)
+    [1.933s][info   ][gc,task     ] GC(3) Using 4 workers of 4 for evacuation
+    [1.947s][info   ][gc,phases   ] GC(3)   Pre Evacuate Collection Set: 0.16ms
+    [1.947s][info   ][gc,phases   ] GC(3)   Merge Heap Roots: 0.10ms
+    [1.947s][info   ][gc,phases   ] GC(3)   Evacuate Collection Set: 12.88ms
+    [1.947s][info   ][gc,phases   ] GC(3)   Post Evacuate Collection Set: 0.71ms
+    [1.947s][info   ][gc,phases   ] GC(3)   Other: 0.21ms
+    [1.947s][info   ][gc,heap     ] GC(3) Eden regions: 41->0(121)
+    [1.947s][info   ][gc,heap     ] GC(3) Survivor regions: 3->7(16)
+    [1.947s][info   ][gc,heap     ] GC(3) Old regions: 11->11
+    [1.947s][info   ][gc,heap     ] GC(3) Archive regions: 2->2
+    [1.947s][info   ][gc,heap     ] GC(3) Humongous regions: 9->9
+    [1.947s][info   ][gc,metaspace] GC(3) Metaspace: 21227K(21504K)->21227K(21504K) NonClass: 18299K(18432K)->18299K(18432K) Class: 2928K(3072K)->2928K(3072K)
+    [1.947s][info   ][gc          ] GC(3) Pause Young (Concurrent Start) (Metadata GC Threshold) 64M->27M(216M) 14.114ms
+    [1.947s][info   ][gc,cpu      ] GC(3) User=0.02s Sys=0.00s Real=0.02s
+    ... (Pause Remark)
+    [1.947s][info   ][gc          ] GC(4) Concurrent Mark Cycle
+    [1.947s][info   ][gc,marking  ] GC(4) Concurrent Clear Claimed Marks
+    [1.947s][info   ][gc,marking  ] GC(4) Concurrent Clear Claimed Marks 0.024ms
+    [1.947s][info   ][gc,marking  ] GC(4) Concurrent Scan Root Regions
+    [1.952s][info   ][gc,marking  ] GC(4) Concurrent Scan Root Regions 5.281ms
+    [1.952s][info   ][gc,marking  ] GC(4) Concurrent Mark
+    [1.952s][info   ][gc,marking  ] GC(4) Concurrent Mark From Roots
+    [1.952s][info   ][gc,task     ] GC(4) Using 1 workers of 1 for marking
+    [1.958s][info   ][gc,marking  ] GC(4) Concurrent Mark From Roots 5.271ms
+    [1.958s][info   ][gc,marking  ] GC(4) Concurrent Preclean
+    [1.958s][info   ][gc,marking  ] GC(4) Concurrent Preclean 0.032ms
+    [1.959s][info   ][gc,start    ] GC(4) Pause Remark
+    [1.963s][info   ][gc          ] GC(4) Pause Remark 27M->27M(100M) 4.790ms
+    [1.963s][info   ][gc,cpu      ] GC(4) User=0.00s Sys=0.00s Real=0.01s
+    [1.966s][info   ][gc,marking  ] GC(4) Concurrent Mark 13.792ms
+    [1.966s][info   ][gc,marking  ] GC(4) Concurrent Rebuild Remembered Sets
+    [1.968s][info   ][gc,marking  ] GC(4) Concurrent Rebuild Remembered Sets 1.294ms
+    [1.968s][info   ][gc,start    ] GC(4) Pause Cleanup
+    [1.969s][info   ][gc          ] GC(4) Pause Cleanup 27M->27M(100M) 0.110ms
+    [1.969s][info   ][gc,cpu      ] GC(4) User=0.00s Sys=0.00s Real=0.00s
+    [1.971s][info   ][gc,marking  ] GC(4) Concurrent Cleanup for Next Mark
+    [1.972s][info   ][gc,marking  ] GC(4) Concurrent Cleanup for Next Mark 1.368ms
+    [1.972s][info   ][gc          ] GC(4) Concurrent Mark Cycle 25.038ms
+    ... (Pause Young (Mixed))
+    [10.474s][info   ][gc,start    ] GC(62) Pause Young (Mixed) (G1 Evacuation Pause)
+    [10.474s][info   ][gc,task     ] GC(62) Using 4 workers of 4 for evacuation
+    [10.484s][info   ][gc,phases   ] GC(62)   Pre Evacuate Collection Set: 0.29ms
+    [10.484s][info   ][gc,phases   ] GC(62)   Merge Heap Roots: 0.10ms
+    [10.484s][info   ][gc,phases   ] GC(62)   Evacuate Collection Set: 6.11ms
+    [10.484s][info   ][gc,phases   ] GC(62)   Post Evacuate Collection Set: 3.73ms
+    [10.484s][info   ][gc,phases   ] GC(62)   Other: 0.12ms
+    [10.484s][info   ][gc,heap     ] GC(62) Eden regions: 54->0(219)
+    [10.484s][info   ][gc,heap     ] GC(62) Survivor regions: 6->7(8)
+    [10.484s][info   ][gc,heap     ] GC(62) Old regions: 38->42
+    [10.484s][info   ][gc,heap     ] GC(62) Archive regions: 2->2
+    [10.484s][info   ][gc,heap     ] GC(62) Humongous regions: 807->806
+    [10.484s][info   ][gc,metaspace] GC(62) Metaspace: 64428K(65152K)->64428K(65152K) NonClass: 56517K(56896K)->56517K(56896K) Class: 7911K(8256K)->7911K(8256K)
+    [10.484s][info   ][gc          ] GC(62) Pause Young (Mixed) (G1 Evacuation Pause) 904M->853M(1212M) 10.387ms
+    [10.484s][info   ][gc,cpu      ] GC(62) User=0.01s Sys=0.00s Real=0.02s
+  (4,910 lines of stdout)
+
+======================================================================================================================
+A/R: executors 2g heap, spark.memory.fraction 0.9, no cache (aggregates read events_enriched back)   app app-20261206170407-0000
+  BlockManager Maximum Memory (unified): exec 0 1,573 MiB, exec 1 1,573 MiB
+  wall time (Python's clock): write 54.4 s, funnel 2.7 s, activity 3.1 s, total 60.2 s
+  job   0    4.1 s  stages [0]  
+  job   1    1.0 s  stages [1]  
+  job   2    0.1 s  stages [2]  
+  job   3    3.1 s  stages [3]  R1: write events_enriched
+  job   4    1.4 s  stages [4]  R1: write events_enriched
+  job   5   18.1 s  stages [5]  R1: write events_enriched
+  job   6   29.1 s  stages [6, 7, 8]  R1: write events_enriched
+  job   7    0.0 s  stages [9]  R1: write events_enriched
+  job   8    2.3 s  stages [10]  R2: daily_funnel
+  job   9    0.2 s  stages [12, 11]  R2: daily_funnel
+  job  10    0.0 s  stages [13]  R2: daily_funnel
+  job  11    2.1 s  stages [14]  R3: customer_daily_activity
+  job  12    0.8 s  stages [15, 16]  R3: customer_daily_activity
+  stage tasks    run s    GC s  GC %  run med  GC med  GC max peakExec med MiB spill MiB  name
+      0     1      0.4     0.0   4.0      353      14      14                0         0  parquet at NativeMethodAccessorImpl.java
+      1     1      0.5     0.0   4.2      453      19      19                0         0  parquet at NativeMethodAccessorImpl.java
+      2     1      0.0     0.0   0.0       18       0       0                0         0  parquet at NativeMethodAccessorImpl.java
+      3     2      4.7     0.3   5.7     2353     134     153               40         0  parquet at NativeMethodAccessorImpl.java
+      4     1      1.2     0.1   6.6     1199      79      79                0         0  $anonfun$withThreadLocalCaptured$1 at Fu
+      5     6     53.0     1.7   3.1    10414     330     487              738         0  parquet at NativeMethodAccessorImpl.java
+      8    99    110.7     2.8   2.6      923      25     116              176         0  parquet at NativeMethodAccessorImpl.java
+      9     1      0.0     0.0  75.0        4       3       3                0         0  parquet at NativeMethodAccessorImpl.java
+     10     8      7.8     0.1   1.5     1022      16      28               32         0  parquet at NativeMethodAccessorImpl.java
+     12     1      0.1     0.0   0.0      110       0       0               64         0  parquet at NativeMethodAccessorImpl.java
+     13     1      0.0     0.0   0.0        4       0       0                0         0  parquet at NativeMethodAccessorImpl.java
+     14     8      7.6     0.1   1.9     1028      24      25               66         0  parquet at NativeMethodAccessorImpl.java
+     16     4      2.5     0.0   1.0      632       6      12               80         0  parquet at NativeMethodAccessorImpl.java
+  all tasks: run 188.6 s, GC 5.2 s (2.7 %), CPU 132.8 s
+  Executors tab (Task Time = sum of task durations, GC Time = sum of task GC; red when GC > 10 % of it):
+    exec 0: 66 tasks, Task Time 97.3 s (GC 2.6 s) = 2.7 % ; cached peak 0 MiB; peaks at heartbeats: JVMHeapMemory 1,654 MiB, OnHeapStorage 5 MiB, OnHeapExecution 1,472 MiB, Minor 119 / 1403 ms, Major 0 / 0 ms, Total 1403 ms
+    exec 1: 68 tasks, Task Time 99.7 s (GC 2.5 s) = 2.5 % ; cached peak 0 MiB; peaks at heartbeats: JVMHeapMemory 1,274 MiB, OnHeapStorage 5 MiB, OnHeapExecution 608 MiB, Minor 113 / 1314 ms, Major 0 / 0 ms, Total 1314 ms
+    exec 0 G1 log: 207 pauses, sum 1.99 s (1.45 s without Remark/Cleanup); cleanup 42 x 0.4 ms (max 3), mixed 29 x 12.1 ms (max 51), remark 42 x 12.3 ms (max 30), young 16 x 12.3 ms (max 22), young-cs 49 x 10.1 ms (max 30), young-pm 29 x 14.2 ms (max 46); Concurrent Mark Cycle 42, Concurrent Undo Cycle 7, Pause Cleanup 42, Pause Remark 42
+      allocated 23.2 GiB in 64 s of task CPU: 370 MiB per CPU-second
+      heap after young GCs (MiB): median 453, max 1657; eden target after GC (regions of 1 MiB): median 233, min 8; heap committed max 2048 MiB
+    exec 1 G1 log: 230 pauses, sum 1.91 s (1.45 s without Remark/Cleanup); cleanup 53 x 0.4 ms (max 4), mixed 10 x 5.4 ms (max 9), remark 53 x 8.3 ms (max 22), young 30 x 18.7 ms (max 43), young-cs 74 x 10.4 ms (max 30), young-pm 10 x 7.1 ms (max 23); Concurrent Mark Cycle 53, Concurrent Undo Cycle 21, Pause Cleanup 53, Pause Remark 53
+      allocated 26.3 GiB in 69 s of task CPU: 393 MiB per CPU-second
+      heap after young GCs (MiB): median 911, max 1632; eden target after GC (regions of 1 MiB): median 397, min 8; heap committed max 2048 MiB
+  exec 0 stdout (verbatim excerpts):
+    [0.001s][warning][gc] -XX:+PrintGCDetails is deprecated. Will use -Xlog:gc* instead.
+    [0.007s][info   ][gc] Using G1
+    [0.014s][info   ][gc,init] Version: 17.0.21.1+2-1-24.04.1-Ubuntu (release)
+    [0.014s][info   ][gc,init] CPUs: 4 total, 4 available
+    [0.014s][info   ][gc,init] Memory: 13674M
+    [0.014s][info   ][gc,init] Large Page Support: Disabled
+    [0.014s][info   ][gc,init] NUMA Support: Disabled
+    [0.014s][info   ][gc,init] Compressed Oops: Enabled (32-bit)
+    [0.014s][info   ][gc,init] Heap Region Size: 1M
+    [0.014s][info   ][gc,init] Heap Min Capacity: 8M
+    [0.014s][info   ][gc,init] Heap Initial Capacity: 214M
+    [0.014s][info   ][gc,init] Heap Max Capacity: 2G
+    [0.014s][info   ][gc,init] Pre-touch: Disabled
+    [0.014s][info   ][gc,init] Parallel Workers: 4
+    [0.014s][info   ][gc,init] Concurrent Workers: 1
+    [0.014s][info   ][gc,init] Concurrent Refinement Workers: 4
+    [0.014s][info   ][gc,init] Periodic GC: Disabled
+    [0.032s][info   ][gc,metaspace] CDS archive(s) mapped at: [0x00007ffb63000000-0x00007ffb63bcb000-0x00007ffb63bcb000), size 12365824, SharedBaseAddress: 0x00007ffb63000000, ArchiveRelocationMode: 1.
+    ... (Pause Young (Concurrent Start))
+    [2.166s][info   ][gc,start    ] GC(3) Pause Young (Concurrent Start) (Metadata GC Threshold)
+    [2.166s][info   ][gc,task     ] GC(3) Using 4 workers of 4 for evacuation
+    [2.196s][info   ][gc,phases   ] GC(3)   Pre Evacuate Collection Set: 0.16ms
+    [2.196s][info   ][gc,phases   ] GC(3)   Merge Heap Roots: 0.12ms
+    [2.196s][info   ][gc,phases   ] GC(3)   Evacuate Collection Set: 27.98ms
+    [2.196s][info   ][gc,phases   ] GC(3)   Post Evacuate Collection Set: 1.00ms
+    [2.196s][info   ][gc,phases   ] GC(3)   Other: 0.27ms
+    [2.196s][info   ][gc,heap     ] GC(3) Eden regions: 42->0(122)
+    [2.196s][info   ][gc,heap     ] GC(3) Survivor regions: 2->6(16)
+    [2.196s][info   ][gc,heap     ] GC(3) Old regions: 12->12
+    [2.196s][info   ][gc,heap     ] GC(3) Archive regions: 2->2
+    [2.196s][info   ][gc,heap     ] GC(3) Humongous regions: 9->9
+    [2.196s][info   ][gc,metaspace] GC(3) Metaspace: 21239K(21504K)->21239K(21504K) NonClass: 18308K(18432K)->18308K(18432K) Class: 2930K(3072K)->2930K(3072K)
+    [2.196s][info   ][gc          ] GC(3) Pause Young (Concurrent Start) (Metadata GC Threshold) 65M->27M(216M) 29.592ms
+    [2.196s][info   ][gc,cpu      ] GC(3) User=0.02s Sys=0.00s Real=0.03s
+    ... (Pause Remark)
+    [2.196s][info   ][gc          ] GC(4) Concurrent Mark Cycle
+    [2.196s][info   ][gc,marking  ] GC(4) Concurrent Clear Claimed Marks
+    [2.196s][info   ][gc,marking  ] GC(4) Concurrent Clear Claimed Marks 0.044ms
+    [2.196s][info   ][gc,marking  ] GC(4) Concurrent Scan Root Regions
+    [2.209s][info   ][gc,marking  ] GC(4) Concurrent Scan Root Regions 12.452ms
+    [2.209s][info   ][gc,marking  ] GC(4) Concurrent Mark
+    [2.209s][info   ][gc,marking  ] GC(4) Concurrent Mark From Roots
+    [2.209s][info   ][gc,task     ] GC(4) Using 1 workers of 1 for marking
+    [2.216s][info   ][gc,marking  ] GC(4) Concurrent Mark From Roots 7.540ms
+    [2.216s][info   ][gc,marking  ] GC(4) Concurrent Preclean
+    [2.216s][info   ][gc,marking  ] GC(4) Concurrent Preclean 0.072ms
+    [2.217s][info   ][gc,start    ] GC(4) Pause Remark
+    [2.225s][info   ][gc          ] GC(4) Pause Remark 28M->28M(100M) 8.461ms
+    [2.225s][info   ][gc,cpu      ] GC(4) User=0.00s Sys=0.00s Real=0.01s
+    [2.228s][info   ][gc,marking  ] GC(4) Concurrent Mark 19.417ms
+    [2.228s][info   ][gc,marking  ] GC(4) Concurrent Rebuild Remembered Sets
+    [2.231s][info   ][gc,marking  ] GC(4) Concurrent Rebuild Remembered Sets 3.192ms
+    [2.237s][info   ][gc,start    ] GC(4) Pause Cleanup
+    [2.237s][info   ][gc          ] GC(4) Pause Cleanup 28M->28M(100M) 0.105ms
+    [2.237s][info   ][gc,cpu      ] GC(4) User=0.00s Sys=0.00s Real=0.00s
+    [2.237s][info   ][gc,marking  ] GC(4) Concurrent Cleanup for Next Mark
+    [2.238s][info   ][gc,marking  ] GC(4) Concurrent Cleanup for Next Mark 0.924ms
+    [2.238s][info   ][gc          ] GC(4) Concurrent Mark Cycle 41.830ms
+    ... (Pause Young (Mixed))
+    [9.903s][info   ][gc,start    ] GC(39) Pause Young (Mixed) (G1 Evacuation Pause)
+    [9.903s][info   ][gc,task     ] GC(39) Using 4 workers of 4 for evacuation
+    [9.913s][info   ][gc,phases   ] GC(39)   Pre Evacuate Collection Set: 0.20ms
+    [9.913s][info   ][gc,phases   ] GC(39)   Merge Heap Roots: 0.08ms
+    [9.913s][info   ][gc,phases   ] GC(39)   Evacuate Collection Set: 8.96ms
+    [9.913s][info   ][gc,phases   ] GC(39)   Post Evacuate Collection Set: 0.66ms
+    [9.913s][info   ][gc,phases   ] GC(39)   Other: 0.12ms
+    [9.913s][info   ][gc,heap     ] GC(39) Eden regions: 30->0(221)
+    [9.913s][info   ][gc,heap     ] GC(39) Survivor regions: 6->2(5)
+    [9.913s][info   ][gc,heap     ] GC(39) Old regions: 35->39
+    [9.913s][info   ][gc,heap     ] GC(39) Archive regions: 2->2
+    [9.913s][info   ][gc,heap     ] GC(39) Humongous regions: 374->372
+    [9.913s][info   ][gc,metaspace] GC(39) Metaspace: 64229K(64960K)->64229K(64960K) NonClass: 56333K(56704K)->56333K(56704K) Class: 7896K(8256K)->7896K(8256K)
+    [9.913s][info   ][gc          ] GC(39) Pause Young (Mixed) (G1 Evacuation Pause) 444M->412M(724M) 10.063ms
+    [9.913s][info   ][gc,cpu      ] GC(39) User=0.01s Sys=0.00s Real=0.01s
+  (2,861 lines of stdout)
+
+======================================================================================================================
+B: occupancy sweep, executors 2g heap, memory.fraction 0.9, storageFraction 0.9, `-Xlog:gc*:stdout:time,uptime,level,tags`   app app-20261206170511-0000
+  MiB/exec  cached MiB (exec 0/1) probe s tasks   run s   GC s  GC % young ms/young mixed full ms/full eden MiB old+hum after MiB to-space  executors lost
+         0          0 /         0     9.1    10    29.6    0.8   2.6    43      9.7     1    0       0       66               166        0  
+         0          0 /         0     5.4    10    16.6    0.2   1.5    15      8.9     0    0       0      212               283        0  
+       600        600 /       600     5.1    10    15.9    0.2   1.4    17      6.5     1    0       0      523              1137        0  
+       600        600 /       600     4.5    10    13.4    0.0   0.2     3      5.7     1    0       0      540              1218        0  
+       850        850 /       850     4.9    10    14.2    0.3   2.0    22      6.2     1    0       0      218              1519        0  
+       850        850 /       850     5.0    10    14.3    0.3   2.0    26      5.8     1    0       0      180              1608        0  
+       950        950 /       950     5.1    10    14.3    0.1   1.0    12      6.4     2    0       0       99              1747        0  
+       950        950 /       950     4.4    10    12.7    0.1   0.9     7      6.0     3    0       0       98              1764        0  
+      1000      1,000 /     1,000     5.0    10    15.3    0.4   2.6    32      6.6     0    0       0       98              1787        0  
+      1000      1,000 /     1,000     4.5    10    12.9    0.1   0.8     7      5.9     4    0       0       99              1837        0  
+      1050      1,051 /     1,051     5.0    10    14.6    0.4   2.7    31      6.7     1    0       0       99              1901        0  
+      1050      1,051 /     1,051     5.0    10    15.1    0.3   2.2    30      6.1     0    0       0      100              1910        0  
+      1100      1,101 /     1,101     4.4    10    12.9    0.2   1.8    15      6.0     6    0       0       99              1977        0  
+      1100      1,101 /     1,101     4.6    10    13.0    0.3   2.6    20      5.1    10    0       0       99              1990        1  
+      1150      1,151 /     1,151     9.5    10    30.9    6.7  21.8   100      6.9     3   47      58      101              1957        0  
+      1150      1,151 /     1,151     8.5    10    24.6    7.1  28.7   118      4.6     2   69      49      101              1959        0  
+  probe tasks: JVM GC Time vs the executor's pauses inside [launch, finish] (young + mixed + full; and with Remark/Cleanup)
+    280 tasks: GC Time - pauses: median -0 ms, |diff| <= 5 ms in 271; with Remark/Cleanup: median -14 ms, |diff| <= 5 ms in 107
+    tasks with the same window (±50 ms) on one executor: 40 pairs, equal GC Time in 39
+  exec 0: allocated 173.6 GiB in 217 s of task CPU: 819 MiB per CPU-second
+  exec 1: allocated 173.7 GiB in 217 s of task CPU: 820 MiB per CPU-second
+  exec 0 gc,init: Version: 17.0.21.1+2-1-24.04.1-Ubuntu (release) | CPUs: 4 total, 4 available | Memory: 13674M | Large Page Support: Disabled | NUMA Support: Disabled | Compressed Oops: Enabled (32-bit) | Heap Region Size: 1M | Heap Min Capacity: 8M | Heap Initial Capacity: 214M | Heap Max Capacity: 2G | Pre-touch: Disabled | Parallel Workers: 4
+
+======================================================================================================================
+C: a UDF memoizing a geo record per distinct IP address in a static map, executors 2g heap, memory.fraction 0.6, `-Xlog:gc*:stdout:time,uptime,level,tags`   app app-20261206174549-0000
+  per step: the map's entries in each JVM and its live heap (MiB) and pause after a System.gc() (full GC),
+  then the job that filled the map (memo) and the probe twice: their wall time, tasks' run and GC time, the
+  executors' pauses in that window
+          entries/JVM      live MiB   full ms     job wall s  run s  GC s  GC % young ms/young mixed full ms/full to-space
+                0 / 0       34 / 33   23 / 20 probe 0    9.7   28.9   0.6   2.1    38      7.9     1    0       0        0
+                                              probe 1    6.1   17.3   0.4   2.4    31      7.1     1    0       0        0
+  1,000,000 / 1,000,000     325 / 326 242 / 227    memo    3.0    9.0   1.8  20.0    14     58.4     2    0       0        0
+                                              probe 0    6.7   19.4   0.1   0.8    13      6.1     0    0       0        0
+                                              probe 1    5.9   18.4   0.2   1.0    11      8.5     0    0       0        0
+  2,000,000 / 2,000,000     612 / 612 550 / 474    memo    3.3   10.5   2.1  19.5    11     96.8     0    0       0        0
+                                              probe 0    4.5   12.7   0.0   0.4     3      7.7     0    0       0        0
+                                              probe 1    5.9   16.4   0.1   0.5     6      7.6     0    0       0        0
+  3,000,000 / 3,000,000     888 / 890 724 / 635    memo    4.0   13.2   2.2  16.9    11    102.7     1    0       0        0
+                                              probe 0    5.7   18.3   0.1   0.4     6      6.8     0    0       0        0
+                                              probe 1    5.9   17.4   0.1   0.4     5      7.0     1    0       0        0
+  4,000,000 / 4,000,000 1,187 / 1,186 915 / 817    memo    4.9   17.6   2.5  14.3    19     67.9     0    0       0        0
+                                              probe 0    5.3   16.4   0.0   0.2     2      8.1     0    0       0        0
+                                              probe 1    5.1   15.4   0.1   0.4     5      5.4     1    0       0        0
+  4,500,000 / 4,500,000 1,327 / 1,325 1028 / 1127    memo    4.2   14.9   1.4   9.4    33     22.5     2    0       0        0
+                                              probe 0    5.7   18.5   0.1   0.3     4     11.6     0    0       0        0
+                                              probe 1    5.1   16.0   0.1   0.7     9      6.9     0    0       0        0
+  5,000,000 / 5,000,000 1,462 / 1,462 1040 / 1089    memo    4.8   17.7   1.7   9.3    68     12.5     0    0       0        0
+                                              probe 0    5.0   15.6   0.1   0.5     7      6.1     0    0       0        0
+                                              probe 1    4.9   15.0   0.1   0.7     9      6.3     2    0       0        0
+  5,500,000 / 5,500,000 1,597 / 1,597 1583 / 1279    memo    5.5   20.7   2.7  12.8   136     10.1     0    0       0        2
+                                              probe 0    8.8   30.6  10.9  35.7    12      5.9     0    3    1801        0
+                                              probe 1    7.4   25.2   6.2  24.6    15      8.6     1    2    1488        0
+  live heap after System.gc(): 39 MiB + 299 bytes per entry (least squares over 16 points)
+  System.gc() full pause: 4.6 ms + 234.0 ms per million entries (4 GC workers)
+
